@@ -18,15 +18,22 @@ func writeSettings(t *testing.T, dir, json string) {
 	}
 }
 
+// setHome points os.UserHomeDir at dir: it reads HOME, or USERPROFILE on windows
+func setHome(t *testing.T, dir string) {
+	t.Helper()
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+}
+
 func newSettings() *settings {
 	return &settings{found: map[string]format.Options{}}
 }
 
 // learn: t.Setenv changes an environment variable for one test and restores it afterwards;
-// learn: os.UserHomeDir reads HOME, so each test gets its own home directory.
+// learn: setHome uses it so each test gets its own home directory.
 func TestSettingsLayers(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	setHome(t, home)
 	writeSettings(t, home, `{"indent": 4, "align": false}`)
 	project := filepath.Join(home, "project")
 	writeSettings(t, project, `{"indent": 3, "clauseListLimit": 1}`)
@@ -44,7 +51,7 @@ func TestSettingsLayers(t *testing.T) {
 
 func TestSettingsHomeOutsideHome(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	setHome(t, home)
 	writeSettings(t, home, `{"indent": 4}`)
 
 	opts, err := newSettings().forFile(filepath.Join(t.TempDir(), "a.sql"))
@@ -58,7 +65,7 @@ func TestSettingsHomeOutsideHome(t *testing.T) {
 
 func TestSettingsLayersKeepListsSeparate(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	setHome(t, home)
 	writeSettings(t, home, `{"migrationPaths": ["db/migrate", "migration"]}`)
 	writeSettings(t, filepath.Join(home, "project"), `{"migrationPaths": ["sql/up"]}`)
 
@@ -81,7 +88,7 @@ func TestSettingsLayersKeepListsSeparate(t *testing.T) {
 
 func TestExplicitConfigIgnoresOtherFiles(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	setHome(t, home)
 	writeSettings(t, home, `{"indent": 4}`)
 	explicit := filepath.Join(t.TempDir(), "settings.json")
 	if err := os.WriteFile(explicit, []byte(`{"align": false}`), 0o644); err != nil {
@@ -101,7 +108,7 @@ func TestExplicitConfigIgnoresOtherFiles(t *testing.T) {
 
 func TestSettingsReportBadHomeFile(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	setHome(t, home)
 	writeSettings(t, home, `{"indnet": 4}`)
 
 	if _, err := newSettings().forFile(filepath.Join(t.TempDir(), "a.sql")); err == nil {

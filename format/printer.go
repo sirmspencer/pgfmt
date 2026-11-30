@@ -560,10 +560,11 @@ func (p *printer) join(join *pg.JoinExpr) string {
 }
 
 // onClause prints a join's on, including the space or line break in front of
-// it. singleJoinOn decides whether one condition stays on the join's line, and
-// joinParens whether the condition is wrapped in parentheses; keep follows
-// how the author wrote it. several conditions without parentheses go on their
-// own lines below the join, aligned with on.
+// it. singleJoinOn decides whether on stays on the join's line for a single
+// condition or for conditions in parentheses, and joinParens whether the
+// condition is wrapped in parentheses; keep follows how the author wrote it.
+// several conditions always break: in parentheses one per line, and without
+// them below the join, aligned with on.
 func (p *printer) onClause(node *pg.Node) string {
 	ownLine, parens := p.src.joinOn(minLocation(node))
 	switch p.opts.JoinParens {

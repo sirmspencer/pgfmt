@@ -83,8 +83,9 @@ type Options struct {
 	MigrationPaths []string `json:"migrationPaths"`
 	// SingleJoinOn places a join's on when it has a single condition, counting
 	// conditions in one pair of parentheses as one: keep, same-line, or
-	// new-line. keep follows the author. several conditions without
-	// parentheses always go on the line below the join.
+	// new-line. keep follows the author. the conditions in parentheses always
+	// break one per line, and several conditions without parentheses always
+	// go on the line below the join.
 	SingleJoinOn string `json:"singleJoinOn"`
 	// JoinParens wraps a join's whole on condition in parentheses: keep,
 	// parens, or no-parens. keep follows the author.

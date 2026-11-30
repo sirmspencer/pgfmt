@@ -662,7 +662,7 @@ cross join regions as r;
 
 ### join-conditions
 
-**A single `on` condition stays where the author wrote it: on the join's line, or on the line below, indented one level. Parentheses around the whole condition are kept or left out as written. Several conditions in parentheses break like other parenthesized groups, with `on (` placed the same way. Several conditions without parentheses go on the line below the join, and additional conditions align with `on`. `using` is on the line below the join.** The `singleJoinOn` and `joinParens` settings change these rules. Test cases: `03-joins`, `30-join-conditions`.
+**A single `on` condition stays where the author wrote it: on the join's line, or on the line below, indented one level. Parentheses around the whole condition are kept or left out as written. Several conditions always break onto separate lines. In parentheses, `on (` is placed like a single condition and the conditions break like other parenthesized groups. Without parentheses, they go on the line below the join, and additional conditions align with `on`. `using` is on the line below the join.** The `singleJoinOn` and `joinParens` settings change these rules. Test cases: `03-joins`, `30-join-conditions`.
 
 **IntelliJ:** Different: `on` and `using` are on an indented line below the join, but additional conditions stay on the `on` line.
 
@@ -2538,7 +2538,7 @@ create index third_table_note_idx on app.third_table (note);
 
 ### singleJoinOn
 
-**Where a join's `on` goes when it has a single condition, where conditions in one pair of parentheses count as one:** `"keep"` follows the author, `"same-line"` puts it on the join's line, and `"new-line"` puts it on the line below, indented one level. Several conditions without parentheses always go on the line below, whatever this setting says. Default `"keep"`.
+**Where a join's `on` goes when it has a single condition, where conditions in one pair of parentheses count as one:** `"keep"` follows the author, `"same-line"` puts it on the join's line, and `"new-line"` puts it on the line below, indented one level. The conditions inside parentheses still break one per line, and several conditions without parentheses always go on the line below, whatever this setting says. Default `"keep"`.
 
 With `{"singleJoinOn":"new-line"}`:
 
