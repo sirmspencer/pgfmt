@@ -349,6 +349,9 @@ func TestPlaceholderReadings(t *testing.T) {
 		{"fragments stay before union", "select * from t\nwhere a = 1\nand :name-field :operation :names\n\nunion all\n\nselect * from u", "select *\nfrom t\nwhere\n  a = 1\n  and :name-field :operation :names\n\nunion all\n\nselect *\nfrom u\n"},
 		{"fragment stays inside its parentheses", "with x as (\nselect * from t\nwhere a = :a\n      :more-filter\n)\nselect * from x", "with x as (\n  select *\n  from t\n  where a = :a\n  :more-filter\n)\nselect *\nfrom x\n"},
 		{"fragments at the end without a semicolon", "select * from t where il.job_id :job_operator :job_id", "select *\nfrom t\nwhere il.job_id :job_operator :job_id\n"},
+		{"fragment glued to a word", "select g.id, count(*) from t group by g.name, g.id:region_group_by", "select g.id, count(*)\nfrom t\ngroup by g.name, g.id:region_group_by\n"},
+		{"fragment before a function call", "select g.name,\n  :region_select\n  count(t.id) as total\nfrom t", "select\n  g.name,\n  :region_select\n  count(t.id) as total\nfrom t\n"},
+		{"fragment moved to the matching occurrence", "with x as (select count(t.id) from t group by g.name, g.id:region_group_by) select * from x", "with x as (\n  select count(t.id)\n  from t\n  group by g.name, g.id:region_group_by\n)\nselect *\nfrom x\n"},
 		{"fragment inside a list", "select * from t order by a :direction, b", "select *\nfrom t\norder by\n  a :direction,\n  b\n"},
 		{"clojure keyword characters", "select * from t where a = :ok? and b = :force!", "select *\nfrom t\nwhere\n  a = :ok?\n  and b = :force!\n"},
 	}
@@ -503,6 +506,10 @@ func TestSettings(t *testing.T) {
 		{"paren list limit 0 splits a single argument", with(func(o *Options) { o.ParenListLimit = 0 }), "select f(a), now() from t where x in (1)",
 			"select\n  f(\n    a\n  ),\n  now()\nfrom t\nwhere x in (\n  1\n)\n"},
 		{"no alignment", with(func(o *Options) { o.Align = false }), "update t set a = 1, longer = 2", "update t\nset\n  a = 1,\n  longer = 2\n"},
+		{"join on the same line", with(func(o *Options) { o.SingleJoinOn = "same-line" }), "select * from a join b\n  on b.id = a.id", "select *\nfrom a\ninner join b on b.id = a.id\n"},
+		{"join on a new line", with(func(o *Options) { o.SingleJoinOn = "new-line" }), "select * from a join b on (b.id = a.id and b.x)", "select *\nfrom a\ninner join b\n  on (\n    b.id = a.id\n    and b.x\n  )\n"},
+		{"join parens added", with(func(o *Options) { o.JoinParens = "parens" }), "select * from a join b on b.id = a.id join c on c.id = b.id and c.x", "select *\nfrom a\ninner join b on (b.id = a.id)\ninner join c on (\n  c.id = b.id\n  and c.x\n)\n"},
+		{"join parens removed", with(func(o *Options) { o.JoinParens = "no-parens" }), "select * from a join b on (b.id = a.id) join c on (c.id = b.id and c.x)", "select *\nfrom a\ninner join b on b.id = a.id\ninner join c\n  on c.id = b.id\n  and c.x\n"},
 		{"no blank lines around set operators", with(func(o *Options) { o.BlankLinesAroundSetOperators = false }), "select 1 union select 2", "select 1\nunion\nselect 2\n"},
 		{"indent in function bodies", with(func(o *Options) { o.Indent = 4 }), "create function f() returns int language sql as $$\nselect a, b, c, d from t\n$$",
 			"create function f()\n    returns integer\n    language sql\nas $$\n    select\n        a,\n        b,\n        c,\n        d\n    from t\n$$\n"},
@@ -535,7 +542,7 @@ func TestParseOptions(t *testing.T) {
 	if opts, err := ParseOptions([]byte(`{}`)); err != nil || !reflect.DeepEqual(opts, DefaultOptions()) {
 		t.Errorf("empty settings = %+v, %v, want the defaults", opts, err)
 	}
-	for _, bad := range []string{`{"indnet": 4}`, `{"indent": 0}`, `{"indent": 9}`, `{"clauseListLimit": -1}`, `{"parenListLimit": -1}`, `{"align": "yes"}`, `not json`} {
+	for _, bad := range []string{`{"indnet": 4}`, `{"indent": 0}`, `{"indent": 9}`, `{"clauseListLimit": -1}`, `{"parenListLimit": -1}`, `{"singleJoinOn": "inline"}`, `{"joinParens": "always"}`, `{"align": "yes"}`, `not json`} {
 		if _, err := ParseOptions([]byte(bad)); err == nil {
 			t.Errorf("%s: no error", bad)
 		}

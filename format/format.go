@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -80,6 +81,14 @@ type Options struct {
 	// path, ignoring case. migrations separate statements with --;; and end
 	// every statement with a semicolon.
 	MigrationPaths []string `json:"migrationPaths"`
+	// SingleJoinOn places a join's on when it has a single condition, counting
+	// conditions in one pair of parentheses as one: keep, same-line, or
+	// new-line. keep follows the author. several conditions without
+	// parentheses always go on the line below the join.
+	SingleJoinOn string `json:"singleJoinOn"`
+	// JoinParens wraps a join's whole on condition in parentheses: keep,
+	// parens, or no-parens. keep follows the author.
+	JoinParens string `json:"joinParens"`
 
 	// migration is set by ForPath for a file that matches MigrationPaths
 	migration bool
@@ -110,6 +119,8 @@ func DefaultOptions() Options {
 		Align:                        true,
 		BlankLinesAroundSetOperators: true,
 		MigrationPaths:               []string{"migration"},
+		SingleJoinOn:                 "keep",
+		JoinParens:                   "keep",
 	}
 }
 
@@ -119,7 +130,17 @@ func DefaultOptions() Options {
 // learn: json.Decoder fills the struct fields named by the json tags. starting from the defaults
 // learn: means any key missing from the file keeps its default value.
 func ParseOptions(data []byte) (Options, error) {
-	opts := DefaultOptions()
+	return ParseOptionsOver(DefaultOptions(), data)
+}
+
+// ParseOptionsOver reads settings from json on top of base, so settings the
+// json does not mention keep base's values. this layers a project's settings
+// over a user's.
+// learn: decoding a json array into a slice reuses the slice's memory, so base's slice is copied
+// learn: first; otherwise a project's migrationPaths would overwrite the user's in place.
+func ParseOptionsOver(base Options, data []byte) (Options, error) {
+	opts := base
+	opts.MigrationPaths = slices.Clone(base.MigrationPaths)
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&opts); err != nil {
@@ -136,6 +157,10 @@ func (opts Options) validate() error {
 		return fmt.Errorf("clauseListLimit must be 0 or more, got %d", opts.ClauseListLimit)
 	case opts.ParenListLimit < 0:
 		return fmt.Errorf("parenListLimit must be 0 or more, got %d", opts.ParenListLimit)
+	case opts.SingleJoinOn != "keep" && opts.SingleJoinOn != "same-line" && opts.SingleJoinOn != "new-line":
+		return fmt.Errorf("singleJoinOn must be keep, same-line, or new-line, got %q", opts.SingleJoinOn)
+	case opts.JoinParens != "keep" && opts.JoinParens != "parens" && opts.JoinParens != "no-parens":
+		return fmt.Errorf("joinParens must be keep, parens, or no-parens, got %q", opts.JoinParens)
 	}
 	return nil
 }
@@ -277,26 +302,25 @@ func placeholderAt(src string, err error) (string, bool) {
 	return name, true
 }
 
-// placeholderBefore returns the :name placeholder directly before the token
-// where a syntax error happened
+// placeholderBefore returns the :name placeholder just before the token where
+// a syntax error happened, with at most one word between them. a value
+// placeholder followed by a word reads as a value with an alias, so the parser
+// can stop one token later, as in `:region_select count(t.id)`.
 func placeholderBefore(src string, err error) (string, bool) {
 	var syntax *SyntaxError
 	if !errors.As(err, &syntax) || syntax.Offset < 0 || syntax.Offset > len(src) {
 		return "", false
 	}
-	before := strings.TrimRight(src[:syntax.Offset], " \t\r\n")
-	for start := strings.LastIndexByte(before, ':'); start >= 0; start = strings.LastIndexByte(before[:start], ':') {
-		name := placeholderName.FindString(before[start+1:])
-		if name != "" && start+1+len(name) == len(before) && (start == 0 || before[start-1] != ':') {
-			return name, true
-		}
-		if name == "" || start+1+len(name) != len(before) {
-			// the closest colon is not a placeholder ending here
-			return "", false
-		}
+	match := trailingPlaceholder.FindStringSubmatch(src[:syntax.Offset])
+	if match == nil {
+		return "", false
 	}
-	return "", false
+	return match[1], true
 }
+
+// trailingPlaceholder matches a placeholder at the end of text, optionally
+// followed by one word. a colon right after another colon is a cast.
+var trailingPlaceholder = regexp.MustCompile(`(?:^|[^:]):([A-Za-z_][A-Za-z0-9_?!]*(?:-[A-Za-z0-9_?!]+)*)\s*(?:[A-Za-z_][A-Za-z0-9_]*\s*)?$`)
 
 // formatOnce formats src without repairing syntax errors
 func formatOnce(src string, params *placeholders, opts Options) (*Result, error) {
@@ -349,7 +373,7 @@ func formatOnce(src string, params *placeholders, opts Options) (*Result, error)
 		}
 		joined.WriteString(group)
 	}
-	output := joined.String()
+	output := unmark(joined.String())
 	if output != "" {
 		output += "\n"
 	}
@@ -476,7 +500,15 @@ func leadingComments(src *source, comments []*pg.ScanToken, next int32) string {
 }
 
 func commentText(src *source, comment *pg.ScanToken) string {
-	return strings.TrimRight(src.orig[comment.Start:comment.End], " \t\r\n")
+	text := strings.TrimRight(src.orig[comment.Start:comment.End], " \t\r\n")
+	if !strings.HasPrefix(text, ":") {
+		return text
+	}
+	// a placeholder fragment, marked until its statement is finished
+	if comment.Start > 0 && isWordByte(src.orig[comment.Start-1]) {
+		return glueMark + text
+	}
+	return fragmentMark + text
 }
 
 // formatStatement prints one statement, falling back to the original text
@@ -517,6 +549,9 @@ func (p *printer) tryStatement(span *statementSpan) (body string, reason string)
 	// placeholders read as names were printed as their stand-ins, and lists
 	// and assignments as :name inside the rest of their stand-in
 	printed := p.params.unwrap(p.params.restore(p.statement(span.raw.Stmt)))
+	if p.params.leaked(printed) {
+		return "", "a placeholder could not be restored"
+	}
 	if !p.sameTree(span.raw.Stmt, printed) {
 		return "", "formatting would change the statement"
 	}

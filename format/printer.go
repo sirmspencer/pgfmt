@@ -554,16 +554,47 @@ func (p *printer) join(join *pg.JoinExpr) string {
 		text += "\n" + p.indent("using "+p.nameList(join.UsingClause))
 	}
 	if join.Quals != nil {
-		text += "\n" + p.indent(p.onClause(join.Quals))
+		text += p.onClause(join.Quals)
 	}
 	return text
 }
 
-// onClause keeps the extra conditions aligned with on
+// onClause prints a join's on, including the space or line break in front of
+// it. singleJoinOn decides whether one condition stays on the join's line, and
+// joinParens whether the condition is wrapped in parentheses; keep follows
+// how the author wrote it. several conditions without parentheses go on their
+// own lines below the join, aligned with on.
 func (p *printer) onClause(node *pg.Node) string {
+	ownLine, parens := p.src.joinOn(minLocation(node))
+	switch p.opts.JoinParens {
+	case "parens":
+		parens = true
+	case "no-parens":
+		parens = false
+	}
+	switch p.opts.SingleJoinOn {
+	case "same-line":
+		ownLine = false
+	case "new-line":
+		ownLine = true
+	}
 	items := p.conditionItems(node)
-	items[0] = "on " + items[0]
-	return strings.Join(items, "\n")
+	text := ""
+	switch {
+	case len(items) > 1 && !parens:
+		items[0] = "on " + items[0]
+		return "\n" + p.indent(strings.Join(items, "\n"))
+	case len(items) > 1:
+		text = "on (\n" + p.indent(strings.Join(items, "\n")) + "\n)"
+	case parens:
+		text = "on (" + items[0] + ")"
+	default:
+		text = "on " + items[0]
+	}
+	if ownLine {
+		return "\n" + p.indent(text)
+	}
+	return " " + text
 }
 
 // learn: RangeVar is a table reference. Inh is false when the query said `only`.

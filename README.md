@@ -104,7 +104,9 @@ The defaults are the house style described in [rules.md](rules.md). A `.pgfmt.js
   "keepComments": false,
   "align": true,
   "blankLinesAroundSetOperators": true,
-  "migrationPaths": ["migration"]
+  "migrationPaths": ["migration"],
+  "singleJoinOn": "keep",
+  "joinParens": "keep"
 }
 ```
 
@@ -117,8 +119,10 @@ The defaults are the house style described in [rules.md](rules.md). A `.pgfmt.js
 | `align` | `true` | Align `create table` columns, `set` assignments, and select aliases |
 | `blankLinesAroundSetOperators` | `true` | Blank lines before and after `union`, `intersect`, and `except` |
 | `migrationPaths` | `["migration"]` | A file whose path contains any entry, ignoring case, is a migration: a `--;;` line separates its statements, and every statement ends with a semicolon |
+| `singleJoinOn` | `"keep"` | Where a join's `on` goes when it has a single condition, or conditions in one pair of parentheses: `"keep"` as written, `"same-line"`, or `"new-line"` |
+| `joinParens` | `"keep"` | Parentheses around a join's whole `on` condition: `"keep"` as written, `"parens"`, or `"no-parens"` |
 
-pgfmt uses the nearest `.pgfmt.json` in the formatted file's directory or a parent directory. Reading from stdin, it uses the path given with `-stdin-path`, which the editor plugins and the configurations below pass, or otherwise the current directory. That path also decides whether the file is a migration. `pgfmt -config file` uses a specific file instead. An unknown setting or an invalid value is an error, so a misspelled setting is reported rather than ignored. [rules.md](rules.md#settings) shows each setting's effect.
+Settings are layered. `~/.pgfmt.json` holds personal settings and applies to every file, including files outside the home directory. Every `.pgfmt.json` in the formatted file's directory and its parent directories then applies on top, from the farthest to the nearest, and each changes only the settings it names. Reading from stdin, pgfmt starts from the path given with `-stdin-path`, which the editor plugins and the configurations below pass, or otherwise from the current directory. That path also decides whether the file is a migration. `pgfmt -config file` uses only that file, on top of the defaults. An unknown setting or an invalid value is an error, so a misspelled setting is reported rather than ignored. [rules.md](rules.md#settings) shows each setting's effect.
 
 ## Editor setup
 

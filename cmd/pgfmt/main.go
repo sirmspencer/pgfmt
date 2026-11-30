@@ -212,8 +212,10 @@ func (config *settings) forFile(path string) (format.Options, error) {
 	return opts.ForPath(abs), nil
 }
 
-// forDir uses -config when given, otherwise the nearest .pgfmt.json in dir or
-// a parent directory, otherwise the defaults
+// forDir uses -config when given. otherwise every .pgfmt.json from the root
+// down to dir applies, each overriding only the settings it names, on top of
+// the user's ~/.pgfmt.json, which applies even to files outside the home
+// directory, on top of the defaults.
 func (config *settings) forDir(dir string) (format.Options, error) {
 	if config.explicit != "" {
 		return load(config.explicit)
@@ -221,34 +223,57 @@ func (config *settings) forDir(dir string) (format.Options, error) {
 	if opts, ok := config.found[dir]; ok {
 		return opts, nil
 	}
-	opts := format.DefaultOptions()
+	var opts format.Options
+	var err error
+	if parent := filepath.Dir(dir); parent != dir {
+		opts, err = config.forDir(parent)
+	} else {
+		opts, err = userOptions()
+	}
+	if err != nil {
+		return opts, err
+	}
 	candidate := filepath.Join(dir, configName)
-	switch _, err := os.Stat(candidate); {
-	case err == nil:
-		loaded, err := load(candidate)
-		if err != nil {
-			return opts, err
+	// the home directory's file is already under everything
+	if home, _ := os.UserHomeDir(); dir != home {
+		if _, statErr := os.Stat(candidate); statErr == nil {
+			if opts, err = loadOver(opts, candidate); err != nil {
+				return opts, err
+			}
 		}
-		opts = loaded
-	case filepath.Dir(dir) != dir:
-		parent, err := config.forDir(filepath.Dir(dir))
-		if err != nil {
-			return opts, err
-		}
-		opts = parent
 	}
 	config.found[dir] = opts
 	return opts, nil
 }
 
-func load(path string) (format.Options, error) {
+// userOptions is the defaults with the user's ~/.pgfmt.json, when there is one
+func userOptions() (format.Options, error) {
+	opts := format.DefaultOptions()
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return opts, nil
+	}
+	candidate := filepath.Join(home, configName)
+	if _, err := os.Stat(candidate); err != nil {
+		return opts, nil
+	}
+	return loadOver(opts, candidate)
+}
+
+// loadOver reads the settings file at path on top of base
+func loadOver(base format.Options, path string) (format.Options, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return format.Options{}, err
+		return base, err
 	}
-	opts, err := format.ParseOptions(data)
+	opts, err := format.ParseOptionsOver(base, data)
 	if err != nil {
 		return opts, fmt.Errorf("%s: %w", path, err)
 	}
 	return opts, nil
+}
+
+// load reads the -config file on top of the defaults alone
+func load(path string) (format.Options, error) {
+	return loadOver(format.DefaultOptions(), path)
 }

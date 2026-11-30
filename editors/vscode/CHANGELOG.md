@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.7
+
+- New `singleJoinOn` and `joinParens` settings. By default a join keeps the author's choice: a single `on` condition stays on the join's line or the line below, and parentheses around the whole condition are kept. Several conditions in parentheses break like other parenthesized groups.
+- Settings are layered: `~/.pgfmt.json` applies to every file, and each `.pgfmt.json` closer to the file overrides only the settings it names.
+- A placeholder written directly after a word, as in `g.id:more` or `salesforce_:column`, stays attached to it instead of printing as a `$0001` stand-in.
+
 ## 0.1.6
 
 - Placeholders can stand for a parenthesized list, as in `values :rows` and `in :ids`, for set assignments, as in `update t set :assignments`, and for elements of an `array[...]` constructor.

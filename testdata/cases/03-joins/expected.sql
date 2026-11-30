@@ -4,8 +4,7 @@ select
   p.name,
   a.label
 from users as u
-inner join orders as o
-  on o.user_id = u.id
+inner join orders as o on o.user_id = u.id
 left join payments as p
   on p.order_id = o.id
   and p.status = 'settled'

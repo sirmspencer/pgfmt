@@ -654,8 +654,7 @@ select u.id from users u join orders o on o.user_id = u.id cross join regions r;
 ```sql
 select u.id
 from users as u
-inner join orders as o
-  on o.user_id = u.id
+inner join orders as o on o.user_id = u.id
 cross join regions as r;
 ```
 
@@ -663,7 +662,7 @@ cross join regions as r;
 
 ### join-conditions
 
-**`on` and `using` are on the line below the join, indented one level. Additional conditions align with `on`.** Test case: `03-joins`.
+**A single `on` condition stays where the author wrote it: on the join's line, or on the line below, indented one level. Parentheses around the whole condition are kept or left out as written. Several conditions in parentheses break like other parenthesized groups, with `on (` placed the same way. Several conditions without parentheses go on the line below the join, and additional conditions align with `on`. `using` is on the line below the join.** The `singleJoinOn` and `joinParens` settings change these rules. Test cases: `03-joins`, `30-join-conditions`.
 
 **IntelliJ:** Different: `on` and `using` are on an indented line below the join, but additional conditions stay on the `on` line.
 
@@ -683,6 +682,32 @@ left join payments as p
   and p.status = 'settled'
 inner join accounts as a
   using (account_id);
+```
+
+One condition on the join's line, one below it, and parentheses:
+
+```sql
+select o.id from orders o
+join accounts a on a.id = o.account_id
+left join payments p
+  on p.order_id = o.id
+left join refunds r on (r.order_id = o.id)
+left join notes n on (n.order_id = o.id and n.kind = 'refund');
+```
+
+↓
+
+```sql
+select o.id
+from orders as o
+inner join accounts as a on a.id = o.account_id
+left join payments as p
+  on p.order_id = o.id
+left join refunds as r on (r.order_id = o.id)
+left join notes as n on (
+  n.order_id = o.id
+  and n.kind = 'refund'
+);
 ```
 
 ---
@@ -1804,10 +1829,8 @@ select 1 from a join b on b.id = a.id left outer join c on c.id = a.id natural j
 ```sql
 select 1
 from a
-inner join b
-  on b.id = a.id
-left join c
-  on c.id = a.id
+inner join b on b.id = a.id
+left join c on c.id = a.id
 natural inner join d;
 ```
 
@@ -2098,7 +2121,7 @@ inquery replaces each placeholder with raw text, so a placeholder can stand for 
 
 1. **A value,** such as `where id = :id` or `order by :sort-column`. This covers most placeholders.
 2. **A fragment** when a value does not fit, such as `:filters` between a `where` condition and `group by`. A fragment is kept where it was written, like a comment: on its own line or at the end of a line, and always next to a word it was written next to, so `on conflict :target do nothing` keeps its order. When the layout leaves no such place, the statement is cleaned up instead of laid out. The rest of the statement is formatted as usual. A fragment name needs at least three characters.
-3. **A name** when the statement does not parse without the placeholder, such as `from :table-name`. A placeholder after a dot, such as `t.:column`, is always a name.
+3. **A name** when the statement does not parse without the placeholder, such as `from :table-name`. A placeholder after a dot, such as `t.:column`, is always a name. A placeholder written directly after a word, such as `g.id:more-columns` or `salesforce_:column`, is a fragment and stays attached to the word.
 4. **A parenthesized list,** such as the rows after `values :rows` or the list after `in :ids`. A list name needs at least three characters.
 5. **Set assignments,** such as `update t set :assignments` or `set a = 1, :more-assignments`. An assignment placeholder is not aligned with the assignments around it. An assignment name needs at least four characters.
 
@@ -2245,7 +2268,7 @@ vacuum analyze users, orders;
 
 ## Settings
 
-The rules above are the defaults. A `.pgfmt.json` file changes individual settings; settings it does not mention keep their defaults. pgfmt uses the nearest `.pgfmt.json` in the formatted file's directory or a parent directory, or, for stdin, in the current directory or a parent. `pgfmt -config file` uses a specific file instead. An unknown setting or an invalid value is an error.
+The rules above are the defaults. A `.pgfmt.json` file changes individual settings; settings it does not mention keep their values from the files below it. `~/.pgfmt.json` applies to every file, then every `.pgfmt.json` in the formatted file's directory and its parent directories applies on top, from the farthest to the nearest. For stdin, pgfmt starts from the `-stdin-path` directory, or otherwise the current directory. `pgfmt -config file` uses only that file, on top of the defaults. An unknown setting or an invalid value is an error.
 
 The default settings:
 
@@ -2257,7 +2280,9 @@ The default settings:
   "keepComments": false,
   "align": true,
   "blankLinesAroundSetOperators": true,
-  "migrationPaths": ["migration"]
+  "migrationPaths": ["migration"],
+  "singleJoinOn": "keep",
+  "joinParens": "keep"
 }
 ```
 
@@ -2509,4 +2534,87 @@ create index third_table_note_idx on app.third_table (note)
 alter table app.third_table add column note text;
 --;;
 create index third_table_note_idx on app.third_table (note);
+```
+
+### singleJoinOn
+
+**Where a join's `on` goes when it has a single condition, where conditions in one pair of parentheses count as one:** `"keep"` follows the author, `"same-line"` puts it on the join's line, and `"new-line"` puts it on the line below, indented one level. Several conditions without parentheses always go on the line below, whatever this setting says. Default `"keep"`.
+
+With `{"singleJoinOn":"new-line"}`:
+
+```sql
+select o.id from orders o join accounts a on a.id = o.account_id left join refunds r on (r.order_id = o.id and r.kind = 'full');
+```
+
+↓
+
+```sql
+select o.id
+from orders as o
+inner join accounts as a
+  on a.id = o.account_id
+left join refunds as r
+  on (
+    r.order_id = o.id
+    and r.kind = 'full'
+  );
+```
+
+With `{"singleJoinOn":"same-line"}`:
+
+```sql
+select o.id from orders o
+join accounts a
+  on a.id = o.account_id
+left join payments p on p.order_id = o.id and p.status = 'settled';
+```
+
+↓
+
+```sql
+select o.id
+from orders as o
+inner join accounts as a on a.id = o.account_id
+left join payments as p
+  on p.order_id = o.id
+  and p.status = 'settled';
+```
+
+### joinParens
+
+**Whether a join's whole `on` condition is in parentheses:** `"keep"` follows the author, `"parens"` adds them, and `"no-parens"` removes them. Default `"keep"`.
+
+With `{"joinParens":"parens"}`:
+
+```sql
+select o.id from orders o join accounts a on a.id = o.account_id left join payments p on p.order_id = o.id and p.status = 'settled';
+```
+
+↓
+
+```sql
+select o.id
+from orders as o
+inner join accounts as a on (a.id = o.account_id)
+left join payments as p on (
+  p.order_id = o.id
+  and p.status = 'settled'
+);
+```
+
+With `{"joinParens":"no-parens"}`:
+
+```sql
+select o.id from orders o join accounts a on (a.id = o.account_id) left join payments p on (p.order_id = o.id and p.status = 'settled');
+```
+
+↓
+
+```sql
+select o.id
+from orders as o
+inner join accounts as a on a.id = o.account_id
+left join payments as p
+  on p.order_id = o.id
+  and p.status = 'settled';
 ```

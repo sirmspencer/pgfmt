@@ -114,8 +114,7 @@ select jsonb_build_object(
   )
 )
 from accounts as a
-inner join users as u
-  on u.id = a.owner_id;
+inner join users as u on u.id = a.owner_id;
 
 select id
 from accounts

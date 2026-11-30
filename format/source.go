@@ -113,7 +113,11 @@ func (ph *placeholders) substitute(src string) (string, error) {
 				previous.Token == pg.Token_ASCII_46 && previous.End == token.Start {
 				ph.modes[name] = asName
 			}
-			standIn, err := ph.standIn(name)
+			// right after a word, as in g.id:more or salesforce_:column, this
+			// use can only be a fragment: any other stand-in would become part
+			// of the word, since names can contain $ and _
+			glued := token.Start > 0 && isWordByte(src[token.Start-1])
+			standIn, err := ph.standIn(name, glued)
 			if err != nil {
 				return "", err
 			}
@@ -127,12 +131,16 @@ func (ph *placeholders) substitute(src string) (string, error) {
 }
 
 // standIn returns the text that replaces :name, exactly as long as :name
-func (ph *placeholders) standIn(name string) (string, error) {
+func (ph *placeholders) standIn(name string, glued bool) (string, error) {
 	width := len(name) + 1
 	number := ph.numberFor(name)
 	digits := strconv.Itoa(int(number))
 	text := ""
-	switch ph.modes[name] {
+	mode := ph.modes[name]
+	if glued {
+		mode = asFragment
+	}
+	switch mode {
 	case asFragment:
 		text = "/*" + strings.Repeat("_", width-4) + "*/"
 	case asName:
@@ -193,6 +201,17 @@ func (ph *placeholders) assignment(target *pg.ResTarget) (string, bool) {
 		return "", false
 	}
 	return name, true
+}
+
+// leaked reports whether a value stand-in is still in printed text, which
+// means a placeholder was printed as part of another token
+func (ph *placeholders) leaked(text string) bool {
+	for standIn := range ph.restores {
+		if strings.HasPrefix(standIn, "$") && strings.Contains(text, standIn) {
+			return true
+		}
+	}
+	return false
 }
 
 // unwrap puts back placeholders whose stand-ins printed as more than one
@@ -376,4 +395,70 @@ func misreadPlaceholder(tree *pg.ParseResult, params *placeholders) int {
 	}
 	walk(tree.ProtoReflect())
 	return found
+}
+
+// continuesExpression lists tokens that, right after a closing parenthesis,
+// mean the parenthesized group was only the start of a longer condition
+var continuesExpression = map[pg.Token]bool{
+	pg.Token_AND: true, pg.Token_OR: true, pg.Token_IS: true, pg.Token_IN_P: true,
+	pg.Token_NOT: true, pg.Token_NOT_LA: true, pg.Token_LIKE: true, pg.Token_ILIKE: true,
+	pg.Token_BETWEEN: true, pg.Token_SIMILAR: true, pg.Token_COLLATE: true, pg.Token_AT: true,
+	pg.Token_ISNULL: true, pg.Token_NOTNULL: true, pg.Token_Op: true, pg.Token_TYPECAST: true,
+	pg.Token_LESS_EQUALS: true, pg.Token_GREATER_EQUALS: true, pg.Token_NOT_EQUALS: true,
+	pg.Token_ASCII_37: true, pg.Token_ASCII_42: true, pg.Token_ASCII_43: true, pg.Token_ASCII_45: true,
+	pg.Token_ASCII_46: true, pg.Token_ASCII_47: true, pg.Token_ASCII_60: true, pg.Token_ASCII_61: true,
+	pg.Token_ASCII_62: true, pg.Token_ASCII_91: true, pg.Token_ASCII_94: true,
+}
+
+// joinOn reports how the author wrote a join's on, given the earliest source
+// offset inside its condition: whether on starts its own line, and whether
+// one pair of parentheses wraps the whole condition
+func (src *source) joinOn(condition int32) (ownLine, parens bool) {
+	on := -1
+	for index, token := range src.tokens {
+		if token.Start >= condition {
+			break
+		}
+		if token.Token == pg.Token_ON {
+			on = index
+		}
+	}
+	if on < 0 {
+		return false, false
+	}
+	ownLine = src.ownLine(src.tokens[on].Start)
+	next := src.nextCode(on)
+	if next < 0 || src.tokens[next].Token != pg.Token_ASCII_40 {
+		return ownLine, false
+	}
+	depth := 0
+	for index := next; index < len(src.tokens); index++ {
+		switch src.tokens[index].Token {
+		case pg.Token_ASCII_40:
+			depth++
+		case pg.Token_ASCII_41:
+			depth--
+			if depth == 0 {
+				after := src.nextCode(index)
+				return ownLine, after < 0 || !continuesExpression[src.tokens[after].Token]
+			}
+		}
+	}
+	return ownLine, false
+}
+
+// nextCode returns the index of the first token after index that is not a
+// comment, or -1
+func (src *source) nextCode(index int) int {
+	for next := index + 1; next < len(src.tokens); next++ {
+		if !isComment(src.tokens[next]) {
+			return next
+		}
+	}
+	return -1
+}
+
+// isWordByte reports whether b can continue a name or number
+func isWordByte(b byte) bool {
+	return b == '_' || b == '$' || b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
 }

@@ -10,5 +10,4 @@ totals as (
 )
 select a.id, t.total
 from active as a
-inner join totals as t
-  on t.user_id = a.id;
+inner join totals as t on t.user_id = a.id;
