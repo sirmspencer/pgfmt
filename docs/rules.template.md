@@ -299,14 +299,22 @@ select NULL, TRUE, FALSE;
 
 ### commas
 
-**When a list is split across lines, each item except the last ends with a comma.** This applies to every multi-line list: select items, `group by`, `order by`, `set`, `returning`, CTEs, long parenthesized lists, table columns, and `alter table` actions. Lists that stay on one line use ordinary `, ` separators. Test case: `01-select-basic`.
+**When a list is split across lines, each list keeps the comma placement it was written with.** A list whose first comma starts a line gets leading commas: each item except the first starts with `, `. Any other list gets trailing commas: each item except the last ends with a comma. This applies to every multi-line list: select items, `group by`, `order by`, `set`, `returning`, CTEs, long parenthesized lists, table columns, and `alter table` actions. Lists that stay on one line use ordinary `, ` separators. The [commas](#commas-1) setting applies one placement to every list. Test cases: `01-select-basic`, `31-commas`.
 
-**IntelliJ:** Same: commas trail.
+**IntelliJ:** Commas trail.
 
-**sql-formatter:** Same: commas always trail.
+**sql-formatter:** Commas trail.
 
 ```sql
 select id, email, created_at, updated_at from users;
+```
+
+```sql
+select id
+  , email
+  , created_at
+  , updated_at
+from users;
 ```
 
 ---
@@ -1263,7 +1271,8 @@ The default settings:
   "blankLinesAroundSetOperators": true,
   "migrationPaths": ["migration"],
   "singleJoinOn": "keep",
-  "joinParens": "keep"
+  "joinParens": "keep",
+  "commas": "keep"
 }
 ```
 
@@ -1382,4 +1391,20 @@ select o.id from orders o join accounts a on a.id = o.account_id left join payme
 
 ```sql {"joinParens": "no-parens"}
 select o.id from orders o join accounts a on (a.id = o.account_id) left join payments p on (p.order_id = o.id and p.status = 'settled');
+```
+
+### commas
+
+**Where the commas go in a list split across lines:** `"keep"` follows the author for each list, `"trailing"` ends each item except the last with a comma, and `"leading"` starts each item except the first with `, `. Default `"keep"`.
+
+```sql {"commas": "leading"}
+with recent as (select * from orders where placed_at > now() - interval '1 day'), totals as (select account_id, sum(amount) from recent group by account_id) select account_id, total, placed_at, status from totals;
+```
+
+```sql {"commas": "trailing"}
+select id
+  , email
+  , created_at
+  , updated_at
+from users;
 ```

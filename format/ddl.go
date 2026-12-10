@@ -542,7 +542,7 @@ func (p *printer) dropStmt(stmt *pg.DropStmt) string {
 		}
 	}
 	if len(names) > p.opts.ParenListLimit {
-		return text + "\n" + p.indent(joinItems(names)) + behavior(stmt.Behavior)
+		return text + "\n" + p.indent(p.joinItems(names)) + behavior(stmt.Behavior)
 	}
 	return text + " " + strings.Join(names, ", ") + behavior(stmt.Behavior)
 }

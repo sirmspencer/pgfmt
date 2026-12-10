@@ -33,7 +33,7 @@ func (p *printer) alignedItems(rows [][]string) string {
 		for index, cells := range lines {
 			out[index] = strings.Join(cells, " ")
 		}
-		return joinItems(out)
+		return p.joinItems(out)
 	}
 	// a column is as wide as its widest cell among rows that have a cell after it
 	widths := map[int]int{}
@@ -52,11 +52,8 @@ func (p *printer) alignedItems(rows [][]string) string {
 			}
 		}
 		out[index] = line.String()
-		if index < len(lines)-1 {
-			out[index] += ","
-		}
 	}
-	return strings.Join(out, "\n")
+	return p.joinItems(out)
 }
 
 // alignedClause is clause for items split into cells: one item stays on the

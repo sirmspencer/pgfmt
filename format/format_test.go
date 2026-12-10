@@ -509,6 +509,12 @@ func TestSettings(t *testing.T) {
 		{"join on the same line", with(func(o *Options) { o.SingleJoinOn = "same-line" }), "select * from a join b\n  on b.id = a.id", "select *\nfrom a\ninner join b on b.id = a.id\n"},
 		{"join on a new line", with(func(o *Options) { o.SingleJoinOn = "new-line" }), "select * from a join b on (b.id = a.id and b.x)", "select *\nfrom a\ninner join b\n  on (\n    b.id = a.id\n    and b.x\n  )\n"},
 		{"join parens added", with(func(o *Options) { o.JoinParens = "parens" }), "select * from a join b on b.id = a.id join c on c.id = b.id and c.x", "select *\nfrom a\ninner join b on (b.id = a.id)\ninner join c on (\n  c.id = b.id\n  and c.x\n)\n"},
+		{"leading commas", with(func(o *Options) { o.Commas = "leading" }), "with a as (select 1), b as (select 2) select w, x, y, z from a where q in (1, 2, 3, 4)",
+			"with a as (\n  select 1\n)\n, b as (\n  select 2\n)\nselect\n  w\n  , x\n  , y\n  , z\nfrom a\nwhere q in (\n  1\n  , 2\n  , 3\n  , 4\n)\n"},
+		{"trailing commas", with(func(o *Options) { o.Commas = "trailing" }), "select w\n, x\n, y\n, z from t", "select\n  w,\n  x,\n  y,\n  z\nfrom t\n"},
+		{"leading commas keep alignment", with(func(o *Options) { o.Commas = "leading" }), "create table t (id integer, name text)", "create table t (\n  id   integer\n  , name text\n)\n"},
+		{"leading commas keep comments", with(func(o *Options) { o.Commas = "leading"; o.KeepComments = true }), "select w, -- first\n x, y, z from t",
+			"select\n  w -- first\n  , x\n  , y\n  , z\nfrom t\n"},
 		{"join parens removed", with(func(o *Options) { o.JoinParens = "no-parens" }), "select * from a join b on (b.id = a.id) join c on (c.id = b.id and c.x)", "select *\nfrom a\ninner join b on b.id = a.id\ninner join c\n  on c.id = b.id\n  and c.x\n"},
 		{"no blank lines around set operators", with(func(o *Options) { o.BlankLinesAroundSetOperators = false }), "select 1 union select 2", "select 1\nunion\nselect 2\n"},
 		{"indent in function bodies", with(func(o *Options) { o.Indent = 4 }), "create function f() returns int language sql as $$\nselect a, b, c, d from t\n$$",
@@ -542,7 +548,7 @@ func TestParseOptions(t *testing.T) {
 	if opts, err := ParseOptions([]byte(`{}`)); err != nil || !reflect.DeepEqual(opts, DefaultOptions()) {
 		t.Errorf("empty settings = %+v, %v, want the defaults", opts, err)
 	}
-	for _, bad := range []string{`{"indnet": 4}`, `{"indent": 0}`, `{"indent": 9}`, `{"clauseListLimit": -1}`, `{"parenListLimit": -1}`, `{"singleJoinOn": "inline"}`, `{"joinParens": "always"}`, `{"align": "yes"}`, `not json`} {
+	for _, bad := range []string{`{"indnet": 4}`, `{"indent": 0}`, `{"indent": 9}`, `{"clauseListLimit": -1}`, `{"parenListLimit": -1}`, `{"singleJoinOn": "inline"}`, `{"joinParens": "always"}`, `{"commas": "both"}`, `{"align": "yes"}`, `not json`} {
 		if _, err := ParseOptions([]byte(bad)); err == nil {
 			t.Errorf("%s: no error", bad)
 		}

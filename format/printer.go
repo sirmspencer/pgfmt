@@ -102,7 +102,7 @@ func (p *printer) clause(keyword string, items []string) string {
 	if len(items) == 1 {
 		return keyword + " " + items[0]
 	}
-	return p.keywordMark(items[0]) + keyword + "\n" + p.indent(joinItems(items))
+	return p.keywordMark(items[0]) + keyword + "\n" + p.indent(p.joinItems(items))
 }
 
 // keywordMark tags a keyword printed alone on its line with the position of
@@ -126,9 +126,36 @@ func (p *printer) keywordMark(first string) string {
 	return ""
 }
 
-// joinItems puts each item on its own line, with a comma after every item but the last
-func joinItems(items []string) string {
+// joinItems puts each item on its own line, separated by commas that trail
+// every item but the last or lead every item but the first
+func (p *printer) joinItems(items []string) string {
+	if p.leadingCommas(items) {
+		return strings.Join(items, "\n, ")
+	}
 	return strings.Join(items, ",\n")
+}
+
+// leadingCommas decides where a list's commas go. with keep, the first item
+// after the first that starts with its source mark tells: a comma before it
+// that starts its line means leading. anything else is trailing.
+func (p *printer) leadingCommas(items []string) bool {
+	switch p.opts.Commas {
+	case "leading":
+		return true
+	case "trailing":
+		return false
+	}
+	for _, item := range items[min(1, len(items)):] {
+		match := markPattern.FindStringSubmatchIndex(item)
+		if match == nil || match[0] != 0 {
+			continue
+		}
+		loc, _ := strconv.Atoi(item[match[2]:match[3]])
+		if leading, ok := p.src.commaBefore(int32(loc)); ok {
+			return leading
+		}
+	}
+	return false
 }
 
 // list prints a parenthesized list on one line when it has at most
@@ -145,7 +172,7 @@ func (p *printer) list(open string, items []string, close string) string {
 	if len(items) <= p.opts.ParenListLimit && !multiline {
 		return open + strings.Join(items, ", ") + close
 	}
-	return open + "\n" + p.indent(joinItems(items)) + "\n" + close
+	return open + "\n" + p.indent(p.joinItems(items)) + "\n" + close
 }
 
 // conditionItems splits a top-level and/or into lines led by their connective
@@ -453,7 +480,7 @@ func (p *printer) with(with *pg.WithClause) string {
 		}
 		ctes[index] = text + p.subquery(cte.Ctequery)
 	}
-	return head + strings.Join(ctes, ",\n")
+	return head + p.joinItems(ctes)
 }
 
 func (p *printer) locking(lock *pg.LockingClause) string {

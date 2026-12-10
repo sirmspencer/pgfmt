@@ -410,6 +410,27 @@ var continuesExpression = map[pg.Token]bool{
 	pg.Token_ASCII_62: true, pg.Token_ASCII_91: true, pg.Token_ASCII_94: true,
 }
 
+// commaBefore finds the comma just before the token at loc, skipping
+// comments, and reports whether it starts its line. ok is false when the
+// token before is not a comma.
+func (src *source) commaBefore(loc int32) (leading, ok bool) {
+	index, found := src.tokenAt[loc]
+	if !found {
+		return false, false
+	}
+	for index--; index >= 0; index-- {
+		token := src.tokens[index]
+		if isComment(token) {
+			continue
+		}
+		if token.Token != pg.Token_ASCII_44 {
+			return false, false
+		}
+		return src.ownLine(token.Start), true
+	}
+	return false, false
+}
+
 // joinOn reports how the author wrote a join's on, given the earliest source
 // offset inside its condition: whether on starts its own line, and whether
 // one pair of parentheses wraps the whole condition

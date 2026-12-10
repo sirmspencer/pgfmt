@@ -90,6 +90,9 @@ type Options struct {
 	// JoinParens wraps a join's whole on condition in parentheses: keep,
 	// parens, or no-parens. keep follows the author.
 	JoinParens string `json:"joinParens"`
+	// Commas places the comma between the items of a list split across lines:
+	// trailing, leading, or keep. keep follows the author for each list.
+	Commas string `json:"commas"`
 
 	// migration is set by ForPath for a file that matches MigrationPaths
 	migration bool
@@ -122,6 +125,7 @@ func DefaultOptions() Options {
 		MigrationPaths:               []string{"migration"},
 		SingleJoinOn:                 "keep",
 		JoinParens:                   "keep",
+		Commas:                       "keep",
 	}
 }
 
@@ -162,6 +166,8 @@ func (opts Options) validate() error {
 		return fmt.Errorf("singleJoinOn must be keep, same-line, or new-line, got %q", opts.SingleJoinOn)
 	case opts.JoinParens != "keep" && opts.JoinParens != "parens" && opts.JoinParens != "no-parens":
 		return fmt.Errorf("joinParens must be keep, parens, or no-parens, got %q", opts.JoinParens)
+	case opts.Commas != "keep" && opts.Commas != "trailing" && opts.Commas != "leading":
+		return fmt.Errorf("commas must be keep, trailing, or leading, got %q", opts.Commas)
 	}
 	return nil
 }
