@@ -2690,3 +2690,47 @@ select
   updated_at
 from users;
 ```
+
+### disable
+
+**Rules to turn off.** With `commas` off, each list keeps its commas as written; with `set-operations` or `alignment` off, the blank lines or the alignment are left out; with `comments` off, comments are kept; and with `stray-commas` or `missing-semicolons` off, the problem is reported as a syntax error instead of repaired. These rules can be turned off: [commas](#commas), [set-operations](#set-operations), [alignment](#alignment), [comments](#comments), [stray-commas](#stray-commas), and [missing-semicolons](#missing-semicolons). The layout rules are always on, since pgfmt prints every statement from its parse tree. A settings file that names `disable` or `enable` replaces the rules turned off by the files below it, and the `-disable` and `-enable` options replace the rules from every settings file. Default: not set.
+
+With `{"disable":["comments","alignment"]}`:
+
+```sql
+-- recent accounts
+update accounts set status = 'closed', closed_at = now() where id = 1;
+```
+
+↓
+
+```sql
+-- recent accounts
+update accounts
+set
+  status = 'closed',
+  closed_at = now()
+where id = 1;
+```
+
+### enable
+
+**The only rules to keep on, among those that can be turned off.** Every other rule that can be turned off is off, and `[]` turns them all off. A settings file cannot name both `enable` and `disable`. Default: not set.
+
+With `{"enable":["alignment"]}`:
+
+```sql
+-- recent accounts
+update accounts set status = 'closed', closed_at = now() where id = 1;
+```
+
+↓
+
+```sql
+-- recent accounts
+update accounts
+set
+  status    = 'closed',
+  closed_at = now()
+where id = 1;
+```

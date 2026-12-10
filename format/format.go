@@ -93,6 +93,10 @@ type Options struct {
 	// Commas places the comma between the items of a list split across lines:
 	// trailing, leading, or keep. keep follows the author for each list.
 	Commas string `json:"commas"`
+	// Disable turns off the rules it names. Enable turns off every rule it
+	// does not name. only one of them can be set; see SwitchableRules.
+	Disable []string `json:"disable"`
+	Enable  []string `json:"enable"`
 
 	// migration is set by ForPath for a file that matches MigrationPaths
 	migration bool
@@ -146,6 +150,11 @@ func ParseOptions(data []byte) (Options, error) {
 func ParseOptionsOver(base Options, data []byte) (Options, error) {
 	opts := base
 	opts.MigrationPaths = slices.Clone(base.MigrationPaths)
+	opts.Enable = slices.Clone(base.Enable)
+	opts.Disable = slices.Clone(base.Disable)
+	if selectsRules(data) {
+		opts.Enable, opts.Disable = nil, nil
+	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&opts); err != nil {
@@ -169,7 +178,7 @@ func (opts Options) validate() error {
 	case opts.Commas != "keep" && opts.Commas != "trailing" && opts.Commas != "leading":
 		return fmt.Errorf("commas must be keep, trailing, or leading, got %q", opts.Commas)
 	}
-	return nil
+	return validateRules(opts)
 }
 
 // Format returns the formatted text of a sql file
@@ -217,7 +226,7 @@ func FormatResultWith(src string, opts Options) (*Result, error) {
 	if err := opts.validate(); err != nil {
 		return nil, err
 	}
-	result, err := formatSQL(src, opts)
+	result, err := formatSQL(src, opts.withRules())
 	if err != nil {
 		return result, err
 	}
@@ -269,13 +278,13 @@ func formatSQL(src string, opts Options) (*Result, error) {
 			}
 			delete(modes, name)
 		}
-		if fixed, fix, ok := removeStrayComma(src, err); ok {
+		if fixed, fix, ok := removeStrayComma(src, err); ok && !opts.off("stray-commas") {
 			fixes = append(fixes, fix)
 			src = fixed
 			firstErr = nil
 			continue
 		}
-		if fixed, fix, ok := insertMissingSemicolon(src, err, modes); ok {
+		if fixed, fix, ok := insertMissingSemicolon(src, err, modes); ok && !opts.off("missing-semicolons") {
 			fixes = append(fixes, fix)
 			src = fixed
 			firstErr = nil

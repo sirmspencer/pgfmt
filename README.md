@@ -70,6 +70,8 @@ pgfmt -check $(git ls-files '*.sql')  # report problems, change nothing
 pgfmt -fix migrations/*.sql           # format and repair files in place
 pgfmt -config team.json query.sql     # use a specific settings file
 pgfmt -stdin-path db/migrations/001.sql < 001.sql   # name the file read from stdin
+pgfmt -disable comments,alignment query.sql         # turn rules off
+pgfmt -enable stray-commas query.sql                # turn off every rule except these
 ```
 
 `-check` reports every problem it finds, one per line, without changing any file:
@@ -123,6 +125,10 @@ The defaults are the house style described in [rules.md](rules.md). A `.pgfmt.js
 | `singleJoinOn` | `"keep"` | Where a join's `on` goes when it has a single condition, or conditions in one pair of parentheses, which still break one per line: `"keep"` as written, `"same-line"`, or `"new-line"` |
 | `joinParens` | `"keep"` | Parentheses around a join's whole `on` condition: `"keep"` as written, `"parens"`, or `"no-parens"` |
 | `commas` | `"keep"` | Commas in a list split across lines: `"keep"` as written for each list, `"trailing"`, or `"leading"` |
+| `disable` | not set | Rules to turn off; [rules.md](rules.md#disable) describes what each one does when off |
+| `enable` | not set | The only rules to keep on among those that can be turned off; every other one is off |
+
+These rules can be turned off: `commas`, `set-operations`, `alignment`, `comments`, `stray-commas`, and `missing-semicolons`. Layout rules are always on. A settings file can use `enable` or `disable`, not both, and a file that names either replaces the rules turned off by the files below it. The `-enable` and `-disable` options replace the rules from every settings file.
 
 Settings are layered. `~/.pgfmt.json` holds personal settings and applies to every file, including files outside the home directory. Every `.pgfmt.json` in the formatted file's directory and its parent directories then applies on top, from the farthest to the nearest, and each changes only the settings it names. Reading from stdin, pgfmt starts from the path given with `-stdin-path`, which the editor plugins and the configurations below pass, or otherwise from the current directory. That path also decides whether the file is a migration. `pgfmt -config file` uses only that file, on top of the defaults. An unknown setting or an invalid value is an error, so a misspelled setting is reported rather than ignored. [rules.md](rules.md#settings) shows each setting's effect.
 

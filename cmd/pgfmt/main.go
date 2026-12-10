@@ -16,6 +16,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
+	"strings"
 
 	"github.com/sirmspencer/pgfmt/format"
 )
@@ -48,8 +50,10 @@ func main() {
 	configPath := flag.String("config", "", "settings file to use instead of searching for "+configName)
 	stdinPath := flag.String("stdin-path", "", "path of the file being formatted from stdin, used to find settings and to detect migrations")
 	showVersion := flag.Bool("version", false, "print the version and exit")
+	enable := flag.String("enable", "", "comma-separated rules to keep on, turning off every other rule that can be turned off")
+	disable := flag.String("disable", "", "comma-separated rules to turn off")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: pgfmt [-check | -fix | -version] [-config file] [-stdin-path file] [file ...]")
+		fmt.Fprintln(os.Stderr, "usage: pgfmt [-check | -fix | -version] [-config file] [-stdin-path file] [-enable rules | -disable rules] [file ...]")
 		fmt.Fprintln(os.Stderr, "with no files, pgfmt formats stdin to stdout")
 		flag.PrintDefaults()
 	}
@@ -62,7 +66,45 @@ func main() {
 		fmt.Fprintln(os.Stderr, "pgfmt: -check and -fix cannot be used together")
 		os.Exit(2)
 	}
-	os.Exit(run(flag.Args(), *fix, *check, *stdinPath, &settings{explicit: *configPath, found: map[string]format.Options{}}))
+	config := &settings{explicit: *configPath, found: map[string]format.Options{}}
+	if err := config.selectRules(*enable, *disable); err != nil {
+		fmt.Fprintln(os.Stderr, "pgfmt:", err)
+		os.Exit(2)
+	}
+	os.Exit(run(flag.Args(), *fix, *check, *stdinPath, config))
+}
+
+// selectRules reads -enable and -disable, which name rules separated by commas.
+// -enable "" keeps no rule that can be turned off.
+// learn: flag.Visit calls its function only for the flags given on the command line, which tells
+// learn: an empty -enable "" apart from no -enable at all.
+func (config *settings) selectRules(enable, disable string) error {
+	given := map[string]bool{}
+	flag.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	if given["enable"] && given["disable"] {
+		return fmt.Errorf("-enable and -disable cannot be used together")
+	}
+	list, name := disable, "-disable"
+	if given["enable"] {
+		list, name = enable, "-enable"
+	}
+	names := []string{}
+	for _, rule := range strings.Split(list, ",") {
+		if rule = strings.TrimSpace(rule); rule == "" {
+			continue
+		}
+		if !slices.Contains(format.SwitchableRules(), rule) {
+			return fmt.Errorf("%s: %q is not a rule that can be turned off; those are %v", name, rule, format.SwitchableRules())
+		}
+		names = append(names, rule)
+	}
+	if given["enable"] {
+		config.enable = names
+	} else {
+		config.disable = names
+	}
+	config.rules = given["enable"] || given["disable"]
+	return nil
 }
 
 // exit statuses
@@ -196,6 +238,9 @@ const configName = ".pgfmt.json"
 type settings struct {
 	explicit string
 	found    map[string]format.Options
+	// rules from -enable or -disable replace those from every settings file
+	rules           bool
+	enable, disable []string
 }
 
 // forFile returns the options for path: its directory's settings, plus
@@ -212,21 +257,32 @@ func (config *settings) forFile(path string) (format.Options, error) {
 	return opts.ForPath(abs), nil
 }
 
-// forDir uses -config when given. otherwise every .pgfmt.json from the root
-// down to dir applies, each overriding only the settings it names, on top of
-// the user's ~/.pgfmt.json, which applies even to files outside the home
-// directory, on top of the defaults.
+// forDir is the settings for files in dir, with the rules from -enable or -disable
 func (config *settings) forDir(dir string) (format.Options, error) {
+	var opts format.Options
+	var err error
 	if config.explicit != "" {
-		return load(config.explicit)
+		opts, err = load(config.explicit)
+	} else {
+		opts, err = config.layers(dir)
 	}
+	if err != nil || !config.rules {
+		return opts, err
+	}
+	return opts.SelectRules(config.enable, config.disable), nil
+}
+
+// layers applies every .pgfmt.json from the root down to dir, each overriding
+// only the settings it names, on top of the user's ~/.pgfmt.json, which
+// applies even to files outside the home directory, on top of the defaults.
+func (config *settings) layers(dir string) (format.Options, error) {
 	if opts, ok := config.found[dir]; ok {
 		return opts, nil
 	}
 	var opts format.Options
 	var err error
 	if parent := filepath.Dir(dir); parent != dir {
-		opts, err = config.forDir(parent)
+		opts, err = config.layers(parent)
 	} else {
 		opts, err = userOptions()
 	}

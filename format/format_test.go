@@ -517,6 +517,12 @@ func TestSettings(t *testing.T) {
 			"select\n  w -- first\n  , x\n  , y\n  , z\nfrom t\n"},
 		{"join parens removed", with(func(o *Options) { o.JoinParens = "no-parens" }), "select * from a join b on (b.id = a.id) join c on (c.id = b.id and c.x)", "select *\nfrom a\ninner join b on b.id = a.id\ninner join c\n  on c.id = b.id\n  and c.x\n"},
 		{"no blank lines around set operators", with(func(o *Options) { o.BlankLinesAroundSetOperators = false }), "select 1 union select 2", "select 1\nunion\nselect 2\n"},
+		{"comments off", with(func(o *Options) { o.Disable = []string{"comments"} }), "-- note\nselect 1", "-- note\nselect 1\n"},
+		{"alignment off", with(func(o *Options) { o.Disable = []string{"alignment"} }), "update t set a = 1, longer = 2", "update t\nset\n  a = 1,\n  longer = 2\n"},
+		{"set operations off", with(func(o *Options) { o.Disable = []string{"set-operations"} }), "select 1 union select 2", "select 1\nunion\nselect 2\n"},
+		{"commas off", with(func(o *Options) { o.Commas = "trailing"; o.Disable = []string{"commas"} }), "select w\n, x\n, y\n, z from t", "select\n  w\n  , x\n  , y\n  , z\nfrom t\n"},
+		{"enable nothing", with(func(o *Options) { o.Enable = []string{} }), "-- note\nupdate t set a = 1, longer = 2", "-- note\nupdate t\nset\n  a = 1,\n  longer = 2\n"},
+		{"enable only alignment", with(func(o *Options) { o.Enable = []string{"alignment"} }), "-- note\nupdate t set a = 1, longer = 2", "-- note\nupdate t\nset\n  a      = 1,\n  longer = 2\n"},
 		{"indent in function bodies", with(func(o *Options) { o.Indent = 4 }), "create function f() returns int language sql as $$\nselect a, b, c, d from t\n$$",
 			"create function f()\n    returns integer\n    language sql\nas $$\n    select\n        a,\n        b,\n        c,\n        d\n    from t\n$$\n"},
 	}
@@ -548,10 +554,41 @@ func TestParseOptions(t *testing.T) {
 	if opts, err := ParseOptions([]byte(`{}`)); err != nil || !reflect.DeepEqual(opts, DefaultOptions()) {
 		t.Errorf("empty settings = %+v, %v, want the defaults", opts, err)
 	}
-	for _, bad := range []string{`{"indnet": 4}`, `{"indent": 0}`, `{"indent": 9}`, `{"clauseListLimit": -1}`, `{"parenListLimit": -1}`, `{"singleJoinOn": "inline"}`, `{"joinParens": "always"}`, `{"commas": "both"}`, `{"align": "yes"}`, `not json`} {
+	for _, bad := range []string{`{"indnet": 4}`, `{"indent": 0}`, `{"indent": 9}`, `{"clauseListLimit": -1}`, `{"parenListLimit": -1}`, `{"singleJoinOn": "inline"}`, `{"joinParens": "always"}`, `{"commas": "both"}`, `{"disable": ["indentation"]}`, `{"enable": ["nope"]}`, `{"enable": [], "disable": []}`, `{"align": "yes"}`, `not json`} {
 		if _, err := ParseOptions([]byte(bad)); err == nil {
 			t.Errorf("%s: no error", bad)
 		}
+	}
+}
+
+func TestRepairsOff(t *testing.T) {
+	for rule, input := range map[string]string{
+		"stray-commas":       "select a, from t",
+		"missing-semicolons": "select 1\nselect 2",
+	} {
+		opts := DefaultOptions()
+		opts.Disable = []string{rule}
+		if _, err := FormatResultWith(input, opts); err == nil {
+			t.Errorf("%s off: %q was repaired", rule, input)
+		}
+		if _, err := FormatResultWith(input, DefaultOptions()); err != nil {
+			t.Errorf("%s on: %q was not repaired: %v", rule, input, err)
+		}
+	}
+}
+
+func TestRuleSelectionLayers(t *testing.T) {
+	base, err := ParseOptions([]byte(`{"disable": ["comments"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, err := ParseOptionsOver(base, []byte(`{"indent": 4}`))
+	if err != nil || !reflect.DeepEqual(kept.Disable, []string{"comments"}) {
+		t.Errorf("a file without enable or disable changed the rules: %v, %v", kept.Disable, err)
+	}
+	replaced, err := ParseOptionsOver(base, []byte(`{"enable": ["commas"]}`))
+	if err != nil || replaced.Disable != nil || !reflect.DeepEqual(replaced.Enable, []string{"commas"}) {
+		t.Errorf("enable did not replace disable: %+v, %v", replaced, err)
 	}
 }
 
