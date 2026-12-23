@@ -128,7 +128,7 @@ The defaults are the house style described in [rules.md](rules.md). A `.pgfmt.js
 | `disable` | not set | Rules to turn off; [rules.md](rules.md#disable) describes what each one does when off |
 | `enable` | not set | The only rules to keep on among those that can be turned off; every other one is off |
 
-These rules can be turned off: `commas`, `set-operations`, `alignment`, `comments`, `stray-commas`, and `missing-semicolons`. Layout rules are always on. A settings file can use `enable` or `disable`, not both, and a file that names either replaces the rules turned off by the files below it. The `-enable` and `-disable` options replace the rules from every settings file.
+These rules can be turned off: `keyword-case`, `identifier-case`, `function-and-type-case`, `literal-case`, `quoting`, `aliases`, `casts`, `operators`, `join-keywords`, `type-names`, `commas`, `statement-separation`, `set-operations`, `alignment`, `comments`, `stray-commas`, and `missing-semicolons`. Layout rules are always on. A settings file can use `enable` or `disable`, not both, and a file that names either replaces the rules turned off by the files below it. The `-enable` and `-disable` options replace the rules from every settings file.
 
 Settings are layered. `~/.pgfmt.json` holds personal settings and applies to every file, including files outside the home directory. Every `.pgfmt.json` in the formatted file's directory and its parent directories then applies on top, from the farthest to the nearest, and each changes only the settings it names. Reading from stdin, pgfmt starts from the path given with `-stdin-path`, which the editor plugins and the configurations below pass, or otherwise from the current directory. That path also decides whether the file is a migration. `pgfmt -config file` uses only that file, on top of the defaults. An unknown setting or an invalid value is an error, so a misspelled setting is reported rather than ignored. [rules.md](rules.md#settings) shows each setting's effect.
 
@@ -186,6 +186,12 @@ Install pgfmt with Homebrew, npm, or a release binary, then configure apheleia, 
   (setf (alist-get 'pgfmt apheleia-formatters) '("pgfmt" "-stdin-path" filepath))
   (setf (alist-get 'sql-mode apheleia-mode-alist) 'pgfmt))
 ```
+
+### DBeaver
+
+Install pgfmt with Homebrew, npm, or a release binary. In DBeaver, open Settings, Editors, SQL Editor, Formatting, set Formatter to External formatter, and enter the full path to pgfmt as the command line, for example `/opt/homebrew/bin/pgfmt`. Leave Use temp file unchecked so that DBeaver sends the SQL on stdin. Format SQL (Ctrl+Shift+F) then formats the selection or the current statement.
+
+DBeaver does not pass a file path, so pgfmt reads `~/.pgfmt.json` and any `.pgfmt.json` in the directory DBeaver runs from. To use one settings file everywhere, add `-config` with its path to the command line, for example `/opt/homebrew/bin/pgfmt -config /path/to/.pgfmt.json`.
 
 ## Enforcement
 

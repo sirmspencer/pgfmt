@@ -167,10 +167,10 @@ func (p *printer) exprPrec(node *pg.Node) (string, int) {
 		return p.indirection(node.GetAIndirection()), precAtom
 	case node.GetCollateClause() != nil:
 		collate := node.GetCollateClause()
-		return p.operand(collate.Arg, precCollate) + " collate " + qualifiedName(collate.Collname, ident), precCollate
+		return p.operand(collate.Arg, precCollate) + " collate " + qualifiedName(collate.Collname, p.ident), precCollate
 	case node.GetNamedArgExpr() != nil:
 		named := node.GetNamedArgExpr()
-		return labelIdent(named.Name) + " => " + p.expr(named.Arg), precAtom
+		return p.labelIdent(named.Name) + " => " + p.expr(named.Arg), precAtom
 	case node.GetSetToDefault() != nil:
 		return "default", precAtom
 	case node.GetAStar() != nil:
@@ -185,7 +185,7 @@ func (p *printer) columnRef(fields []*pg.Node) string {
 	for index, field := range fields {
 		switch {
 		case field.GetString_() != nil:
-			parts[index] = ident(field.GetString_().Sval)
+			parts[index] = p.ident(field.GetString_().Sval)
 		case field.GetAStar() != nil:
 			parts[index] = "*"
 		default:
@@ -254,6 +254,11 @@ func (p *printer) aExpr(expr *pg.A_Expr) (string, int) {
 	} else {
 		fail("qualified operator")
 	}
+	// the scanner reads != as <>, so the source tells which one was written
+	shown := op
+	if text, _ := p.src.tokenText(expr.Location); op == "<>" && text == "!=" && p.opts.off("operators") {
+		shown = text
+	}
 	switch expr.Kind {
 	case pg.A_Expr_Kind_AEXPR_OP:
 		prec := operatorPrec(op)
@@ -268,14 +273,14 @@ func (p *printer) aExpr(expr *pg.A_Expr) (string, int) {
 		if prec != precCmp {
 			left = prec
 		}
-		return p.operand(expr.Lexpr, left) + " " + op + " " + p.operand(expr.Rexpr, prec+1), prec
+		return p.operand(expr.Lexpr, left) + " " + shown + " " + p.operand(expr.Rexpr, prec+1), prec
 	case pg.A_Expr_Kind_AEXPR_OP_ANY, pg.A_Expr_Kind_AEXPR_OP_ALL:
 		word := "any"
 		if expr.Kind == pg.A_Expr_Kind_AEXPR_OP_ALL {
 			word = "all"
 		}
 		prec := operatorPrec(op)
-		return p.operand(expr.Lexpr, prec+1) + " " + op + " " + word + "(" + p.expr(expr.Rexpr) + ")", prec
+		return p.operand(expr.Lexpr, prec+1) + " " + shown + " " + word + "(" + p.expr(expr.Rexpr) + ")", prec
 	case pg.A_Expr_Kind_AEXPR_DISTINCT:
 		return p.operand(expr.Lexpr, precIs+1) + " is distinct from " + p.operand(expr.Rexpr, precIs+1), precIs
 	case pg.A_Expr_Kind_AEXPR_NOT_DISTINCT:
@@ -394,7 +399,7 @@ func (p *printer) funcCall(call *pg.FuncCall) (string, int) {
 	if call.AggWithinGroup || call.FuncVariadic {
 		fail("function call form")
 	}
-	name := qualifiedName(call.Funcname, funcIdent)
+	name := qualifiedName(call.Funcname, p.funcIdent)
 	text := ""
 	switch {
 	case call.AggStar:
@@ -470,14 +475,14 @@ func (p *printer) sqlSyntaxCall(call *pg.FuncCall) (string, int) {
 // learn: when a query spells out a frame such as `rows between ...`; those are not supported yet.
 func (p *printer) window(def *pg.WindowDef) string {
 	if def.Name != "" {
-		return ident(def.Name)
+		return p.ident(def.Name)
 	}
 	if def.FrameOptions&1 != 0 {
 		fail("window frame")
 	}
 	var parts []string
 	if def.Refname != "" {
-		parts = append(parts, ident(def.Refname))
+		parts = append(parts, p.ident(def.Refname))
 	}
 	if len(def.PartitionClause) > 0 {
 		parts = append(parts, "partition by "+p.exprList(def.PartitionClause))
@@ -523,7 +528,7 @@ func (p *printer) sortBy(node *pg.Node) string {
 // learn: interval literals are the exception: interval '1 day' reads better than '1 day'::interval.
 func (p *printer) typeCast(cast *pg.TypeCast) (string, int) {
 	typ := cast.TypeName
-	if value := cast.Arg.GetAConst(); value != nil && value.GetSval() != nil && isPlainType(typ, "interval") {
+	if value := cast.Arg.GetAConst(); value != nil && value.GetSval() != nil && isPlainType(typ, "interval") && !p.opts.off("casts") {
 		text, _ := p.constant(value)
 		return "interval " + text, precAtom
 	}
@@ -533,6 +538,18 @@ func (p *printer) typeCast(cast *pg.TypeCast) (string, int) {
 		if _, ok := p.params.names[param.Number]; ok {
 			return p.typeName(typ) + " " + p.expr(cast.Arg), precAtom
 		}
+	}
+	if p.opts.off("casts") {
+		// cast(x as t) has its location on cast; a typed literal such as
+		// date '2020-01-01' has none
+		if cast.Location >= 0 && p.src.tokenIs(cast.Location, pg.Token_CAST) {
+			return "cast(" + p.expr(cast.Arg) + " as " + p.typeName(typ) + ")", precAtom
+		}
+		if value := cast.Arg.GetAConst(); cast.Location < 0 && value != nil && value.GetSval() != nil && len(typ.Typmods) == 0 {
+			text, _ := p.constant(value)
+			return p.typeName(typ) + " " + text, precAtom
+		}
+		return p.operand(cast.Arg, precTypecast) + "::" + p.typeName(typ), precTypecast
 	}
 	return p.operand(cast.Arg, precTypecast) + "::" + p.typeName(typ), precTypecast
 }
@@ -584,7 +601,7 @@ func (p *printer) indirection(expr *pg.A_Indirection) string {
 				text += "[" + upper + "]"
 			}
 		case item.GetString_() != nil:
-			text += "." + ident(item.GetString_().Sval)
+			text += "." + p.ident(item.GetString_().Sval)
 		case item.GetAStar() != nil:
 			text += ".*"
 		default:

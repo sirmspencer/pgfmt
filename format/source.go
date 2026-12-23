@@ -410,6 +410,193 @@ var continuesExpression = map[pg.Token]bool{
 	pg.Token_ASCII_62: true, pg.Token_ASCII_91: true, pg.Token_ASCII_94: true,
 }
 
+// tokenIs reports whether the token starting at loc is kind
+func (src *source) tokenIs(loc int32, kind pg.Token) bool {
+	index, ok := src.tokenAt[loc]
+	return ok && src.tokens[index].Token == kind
+}
+
+// joinWords returns the words the author wrote for the join whose right side
+// starts at loc, such as "join" or "left outer join", lowercased, or "" when
+// they cannot be found
+func (src *source) joinWords(loc int32) string {
+	index, ok := src.tokenAt[loc]
+	if !ok {
+		return ""
+	}
+	// step back over the parentheses and lateral in front of a subquery
+	index--
+	for index >= 0 && (isComment(src.tokens[index]) || src.tokens[index].Token == pg.Token_ASCII_40 || src.tokens[index].Token == pg.Token_LATERAL_P) {
+		index--
+	}
+	if index < 0 || src.tokens[index].Token != pg.Token_JOIN {
+		return ""
+	}
+	words := []string{"join"}
+	for index--; index >= 0; index-- {
+		token := src.tokens[index]
+		switch token.Token {
+		case pg.Token_NATURAL, pg.Token_INNER_P, pg.Token_LEFT, pg.Token_RIGHT, pg.Token_FULL, pg.Token_OUTER_P, pg.Token_CROSS:
+			words = append([]string{strings.ToLower(src.orig[token.Start:token.End])}, words...)
+			continue
+		}
+		if !isComment(token) {
+			break
+		}
+	}
+	return strings.Join(words, " ")
+}
+
+// endsItem lists the tokens that can follow an alias at the end of a select
+// item or a from item
+var endsItem = map[pg.Token]bool{
+	pg.Token_ASCII_44: true, pg.Token_ASCII_41: true, pg.Token_ASCII_59: true,
+	pg.Token_FROM: true, pg.Token_INTO: true, pg.Token_WHERE: true, pg.Token_GROUP_P: true,
+	pg.Token_HAVING: true, pg.Token_ORDER: true, pg.Token_LIMIT: true, pg.Token_OFFSET: true,
+	pg.Token_FETCH: true, pg.Token_FOR: true, pg.Token_WINDOW: true, pg.Token_UNION: true,
+	pg.Token_INTERSECT: true, pg.Token_EXCEPT: true, pg.Token_RETURNING: true, pg.Token_ON: true,
+	pg.Token_USING: true, pg.Token_JOIN: true, pg.Token_INNER_P: true, pg.Token_LEFT: true,
+	pg.Token_RIGHT: true, pg.Token_FULL: true, pg.Token_CROSS: true, pg.Token_NATURAL: true,
+	pg.Token_TABLESAMPLE: true, pg.Token_SET: true,
+}
+
+// writtenAs reports whether the author wrote as before the alias name of the
+// item starting at loc. the alias is the name, at the item's own depth, that
+// is followed by the end of the item, or by its column names when columns is
+// set. ok is false when the alias is not found before the item ends.
+func (src *source) writtenAs(loc int32, name string, columns bool) (as, ok bool) {
+	index, found := src.tokenAt[loc]
+	if !found {
+		return false, false
+	}
+	depth := 0
+	previous := -1
+	for ; index < len(src.tokens); index++ {
+		token := src.tokens[index]
+		if isComment(token) {
+			continue
+		}
+		if depth == 0 && src.names(token, name) {
+			next := src.nextCode(index)
+			if next < 0 || endsItem[src.tokens[next].Token] || columns && src.tokens[next].Token == pg.Token_ASCII_40 {
+				return previous >= 0 && src.tokens[previous].Token == pg.Token_AS, true
+			}
+		}
+		switch token.Token {
+		case pg.Token_ASCII_40:
+			depth++
+		case pg.Token_ASCII_41:
+			depth--
+		case pg.Token_ASCII_44:
+			if depth == 0 {
+				return false, false
+			}
+		}
+		if depth < 0 {
+			return false, false
+		}
+		previous = index
+	}
+	return false, false
+}
+
+// names reports whether token is the name, written quoted or not
+func (src *source) names(token *pg.ScanToken, name string) bool {
+	text := src.orig[token.Start:token.End]
+	if strings.HasPrefix(text, `"`) {
+		return strings.ReplaceAll(strings.Trim(text, `"`), `""`, `"`) == name
+	}
+	return strings.ToLower(text) == name
+}
+
+// openParen returns the location of the parenthesis that encloses loc
+func (src *source) openParen(loc int32) int32 {
+	index, ok := src.tokenAt[loc]
+	if !ok {
+		return -1
+	}
+	depth := 0
+	for index--; index >= 0; index-- {
+		switch src.tokens[index].Token {
+		case pg.Token_ASCII_41:
+			depth++
+		case pg.Token_ASCII_40:
+			if depth == 0 {
+				return src.tokens[index].Start
+			}
+			depth--
+		}
+	}
+	return -1
+}
+
+// typeWords lists the keywords that spell built-in types
+var typeWords = map[pg.Token]bool{
+	pg.Token_INT_P: true, pg.Token_INTEGER: true, pg.Token_SMALLINT: true, pg.Token_BIGINT: true,
+	pg.Token_REAL: true, pg.Token_FLOAT_P: true, pg.Token_DOUBLE_P: true, pg.Token_PRECISION: true,
+	pg.Token_DECIMAL_P: true, pg.Token_DEC: true, pg.Token_NUMERIC: true, pg.Token_BOOLEAN_P: true,
+	pg.Token_CHARACTER: true, pg.Token_CHAR_P: true, pg.Token_VARCHAR: true, pg.Token_VARYING: true,
+	pg.Token_NATIONAL: true, pg.Token_NCHAR: true, pg.Token_BIT: true, pg.Token_TIMESTAMP: true,
+	pg.Token_TIME: true, pg.Token_INTERVAL: true,
+}
+
+// typeSpelling returns how the author spelled the built-in type starting at
+// loc, lowercased: the words before any modifiers, and a with or without time
+// zone after them. ok is false for a qualified or unknown spelling.
+func (src *source) typeSpelling(loc int32) (name, zone string, ok bool) {
+	index, found := src.tokenAt[loc]
+	if !found {
+		return "", "", false
+	}
+	word := func(index int) string {
+		return strings.ToLower(src.orig[src.tokens[index].Start:src.tokens[index].End])
+	}
+	// with time zone or without time zone at index, or ""
+	timeZone := func(index int) (string, int) {
+		if index < 0 || src.tokens[index].Token != pg.Token_WITH && src.tokens[index].Token != pg.Token_WITHOUT {
+			return "", index
+		}
+		time := src.nextCode(index)
+		if time < 0 || src.tokens[time].Token != pg.Token_TIME {
+			return "", index
+		}
+		zone := src.nextCode(time)
+		if zone < 0 || src.tokens[zone].Token != pg.Token_ZONE {
+			return "", index
+		}
+		return word(index) + " time zone", src.nextCode(zone)
+	}
+	if !typeWords[src.tokens[index].Token] && src.tokens[index].Token != pg.Token_IDENT {
+		return "", "", false
+	}
+	words := []string{word(index)}
+	next := src.nextCode(index)
+	for next >= 0 && typeWords[src.tokens[next].Token] {
+		words = append(words, word(next))
+		next = src.nextCode(next)
+	}
+	if next >= 0 && src.tokens[next].Token == pg.Token_ASCII_46 {
+		return "", "", false
+	}
+	// with time zone follows the words, or the modifiers
+	if zone, _ = timeZone(next); zone == "" && next >= 0 && src.tokens[next].Token == pg.Token_ASCII_40 {
+		depth := 0
+		for ; next >= 0; next = src.nextCode(next) {
+			if src.tokens[next].Token == pg.Token_ASCII_40 {
+				depth++
+			} else if src.tokens[next].Token == pg.Token_ASCII_41 {
+				if depth--; depth == 0 {
+					break
+				}
+			}
+		}
+		if next >= 0 {
+			zone, _ = timeZone(src.nextCode(next))
+		}
+	}
+	return strings.Join(words, " "), zone, true
+}
+
 // commaBefore finds the comma just before the token at loc, skipping
 // comments, and reports whether it starts its line. ok is false when the
 // token before is not a comma.

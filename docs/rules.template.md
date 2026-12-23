@@ -1411,11 +1411,27 @@ from users;
 
 ### disable
 
-**Rules to turn off.** With `commas` off, each list keeps its commas as written; with `set-operations` or `alignment` off, the blank lines or the alignment are left out; with `comments` off, comments are kept; and with `stray-commas` or `missing-semicolons` off, the problem is reported as a syntax error instead of repaired. These rules can be turned off: [commas](#commas), [set-operations](#set-operations), [alignment](#alignment), [comments](#comments), [stray-commas](#stray-commas), and [missing-semicolons](#missing-semicolons). The layout rules are always on, since pgfmt prints every statement from its parse tree. A settings file that names `disable` or `enable` replaces the rules turned off by the files below it, and the `-disable` and `-enable` options replace the rules from every settings file. Default: not set.
+**Rules to turn off.** A rule that is off stops making its change:
+
+- [keyword-case](#keyword-case), [identifier-case](#identifier-case), [function-and-type-case](#function-and-type-case), and [literal-case](#literal-case): each word keeps the spelling the author used for it in the statement. A word pgfmt adds, such as the `as` of an alias, follows the case of the author's other keywords. An unreserved keyword used as a name, such as a column called `name`, counts as a name when it follows a `.` or `as` and as a keyword otherwise.
+- [aliases](#aliases), [casts](#casts), [join-keywords](#join-keywords), and [type-names](#type-names): `as`, `cast(...)` or `::`, the join words, and the type's spelling stay as written.
+- [operators](#operators): `!=` stays `!=`. Spacing around operators is still normalized.
+- [quoting](#quoting): a name the author quoted stays quoted.
+- [commas](#commas): each list keeps its commas as written.
+- [statement-separation](#statement-separation): the blank lines between statements stay as written, though statements that shared a line are still split.
+- [set-operations](#set-operations) and [alignment](#alignment): the blank lines or the alignment are left out.
+- [comments](#comments): comments are kept.
+- [stray-commas](#stray-commas) and [missing-semicolons](#missing-semicolons): the problem is reported as a syntax error instead of repaired.
+
+The layout rules are always on, since pgfmt prints every statement from its parse tree. A settings file that names `disable` or `enable` replaces the rules turned off by the files below it, and the `-disable` and `-enable` options replace the rules from every settings file. Default: not set.
 
 ```sql {"disable": ["comments", "alignment"]}
 -- recent accounts
 update accounts set status = 'closed', closed_at = now() where id = 1;
+```
+
+```sql {"disable": ["keyword-case", "aliases", "join-keywords", "type-names"]}
+SELECT o.id, o.total::INT4 Total FROM orders o JOIN accounts a ON a.id = o.account_id WHERE a.status != 'closed';
 ```
 
 ### enable

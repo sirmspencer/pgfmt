@@ -64,12 +64,12 @@ func (p *printer) columnCells(col *pg.ColumnDef) []string {
 	}
 	var rest []string
 	if col.CollClause != nil {
-		rest = append(rest, "collate "+qualifiedName(col.CollClause.Collname, ident))
+		rest = append(rest, "collate "+qualifiedName(col.CollClause.Collname, p.ident))
 	}
 	for _, node := range col.Constraints {
 		rest = append(rest, p.constraint(node.GetConstraint()))
 	}
-	return []string{mark(col.Location) + ident(col.Colname), typ, strings.Join(rest, " ")}
+	return []string{mark(col.Location) + p.ident(col.Colname), typ, strings.Join(rest, " ")}
 }
 
 var fkActions = map[string]string{
@@ -88,7 +88,7 @@ func (p *printer) constraint(con *pg.Constraint) string {
 	}
 	text := ""
 	if con.Conname != "" {
-		text = "constraint " + ident(con.Conname) + " "
+		text = "constraint " + p.ident(con.Conname) + " "
 	}
 	keys := func() string {
 		if len(con.Keys) == 0 {
@@ -207,7 +207,7 @@ func (p *printer) alterTableStmt(stmt *pg.AlterTableStmt) string {
 }
 
 func (p *printer) alterTableCmd(cmd *pg.AlterTableCmd) string {
-	column := func() string { return "alter column " + ident(cmd.Name) }
+	column := func() string { return "alter column " + p.ident(cmd.Name) }
 	switch cmd.Subtype {
 	case pg.AlterTableType_AT_AddColumn:
 		text := "add column "
@@ -220,12 +220,12 @@ func (p *printer) alterTableCmd(cmd *pg.AlterTableCmd) string {
 		if cmd.MissingOk {
 			text += "if exists "
 		}
-		return text + ident(cmd.Name) + behavior(cmd.Behavior)
+		return text + p.ident(cmd.Name) + behavior(cmd.Behavior)
 	case pg.AlterTableType_AT_AlterColumnType:
 		def := cmd.Def.GetColumnDef()
 		text := column() + " type " + p.typeName(def.TypeName)
 		if def.CollClause != nil {
-			text += " collate " + qualifiedName(def.CollClause.Collname, ident)
+			text += " collate " + qualifiedName(def.CollClause.Collname, p.ident)
 		}
 		if def.RawDefault != nil {
 			text += " using " + p.expr(def.RawDefault)
@@ -247,7 +247,7 @@ func (p *printer) alterTableCmd(cmd *pg.AlterTableCmd) string {
 		if cmd.MissingOk {
 			text += "if exists "
 		}
-		return text + ident(cmd.Name) + behavior(cmd.Behavior)
+		return text + p.ident(cmd.Name) + behavior(cmd.Behavior)
 	}
 	fail("alter table command %s", cmd.Subtype)
 	return ""
@@ -263,17 +263,17 @@ func (p *printer) indexElems(nodes []*pg.Node) []string {
 		text := ""
 		switch {
 		case elem.Name != "":
-			text = ident(elem.Name)
+			text = p.ident(elem.Name)
 		case elem.Expr.GetFuncCall() != nil:
 			text = p.expr(elem.Expr)
 		default:
 			text = "(" + p.expr(elem.Expr) + ")"
 		}
 		if len(elem.Collation) > 0 {
-			text += " collate " + qualifiedName(elem.Collation, ident)
+			text += " collate " + qualifiedName(elem.Collation, p.ident)
 		}
 		if len(elem.Opclass) > 0 {
-			text += " " + qualifiedName(elem.Opclass, ident)
+			text += " " + qualifiedName(elem.Opclass, p.ident)
 		}
 		switch elem.Ordering {
 		case pg.SortByDir_SORTBY_ASC:
@@ -308,12 +308,12 @@ func (p *printer) indexStmt(stmt *pg.IndexStmt) string {
 		head += "if not exists "
 	}
 	if stmt.Idxname != "" {
-		head += ident(stmt.Idxname)
+		head += p.ident(stmt.Idxname)
 	}
 	head = mark(stmt.Relation.Location) + strings.TrimSuffix(head, " ")
 	target := "on " + p.rangeVar(stmt.Relation)
 	if stmt.AccessMethod != "btree" {
-		target += " using " + ident(stmt.AccessMethod)
+		target += " using " + p.ident(stmt.AccessMethod)
 	}
 	target += " " + p.list("(", p.indexElems(stmt.IndexParams), ")")
 	if len(stmt.IndexIncludingParams) > 0 {
@@ -342,11 +342,11 @@ func (p *printer) transactionStmt(stmt *pg.TransactionStmt) string {
 	case pg.TransactionStmtKind_TRANS_STMT_ROLLBACK:
 		return "rollback"
 	case pg.TransactionStmtKind_TRANS_STMT_SAVEPOINT:
-		return "savepoint " + ident(stmt.SavepointName)
+		return "savepoint " + p.ident(stmt.SavepointName)
 	case pg.TransactionStmtKind_TRANS_STMT_RELEASE:
-		return "release savepoint " + ident(stmt.SavepointName)
+		return "release savepoint " + p.ident(stmt.SavepointName)
 	case pg.TransactionStmtKind_TRANS_STMT_ROLLBACK_TO:
-		return "rollback to savepoint " + ident(stmt.SavepointName)
+		return "rollback to savepoint " + p.ident(stmt.SavepointName)
 	}
 	fail("transaction %s", stmt.Kind)
 	return ""
@@ -379,7 +379,7 @@ func (p *printer) createFunctionStmt(stmt *pg.CreateFunctionStmt) string {
 			fail("returns table")
 		}
 		if param.Name != "" {
-			text += ident(param.Name) + " "
+			text += p.ident(param.Name) + " "
 		}
 		text += p.typeName(param.ArgType)
 		if param.Defexpr != nil {
@@ -387,7 +387,7 @@ func (p *printer) createFunctionStmt(stmt *pg.CreateFunctionStmt) string {
 		}
 		params[index] = text
 	}
-	lines := []string{head + p.list(qualifiedName(stmt.Funcname, funcIdent)+"(", params, ")")}
+	lines := []string{head + p.list(qualifiedName(stmt.Funcname, p.funcIdent)+"(", params, ")")}
 	if stmt.ReturnType != nil {
 		lines = append(lines, p.unit()+"returns "+p.typeName(stmt.ReturnType))
 	}
@@ -458,7 +458,7 @@ func (p *printer) functionOption(opt *pg.DefElem, language string) string {
 		}
 		return "as " + strings.ReplaceAll(body, "\n", literalNewline)
 	case "language":
-		return "language " + ident(word())
+		return "language " + p.ident(word())
 	case "volatility":
 		return word()
 	case "strict":
@@ -532,9 +532,9 @@ func (p *printer) dropStmt(stmt *pg.DropStmt) string {
 	for index, node := range stmt.Objects {
 		switch {
 		case node.GetList() != nil:
-			names[index] = qualifiedName(node.GetList().Items, ident)
+			names[index] = qualifiedName(node.GetList().Items, p.ident)
 		case node.GetString_() != nil:
-			names[index] = ident(node.GetString_().Sval)
+			names[index] = p.ident(node.GetString_().Sval)
 		case node.GetTypeName() != nil:
 			names[index] = p.typeName(node.GetTypeName())
 		default:
@@ -554,13 +554,13 @@ func (p *printer) renameStmt(stmt *pg.RenameStmt) string {
 	}
 	switch {
 	case stmt.RenameType == pg.ObjectType_OBJECT_TABLE:
-		return "alter table " + exists + p.rangeVar(stmt.Relation) + " rename to " + ident(stmt.Newname)
+		return "alter table " + exists + p.rangeVar(stmt.Relation) + " rename to " + p.ident(stmt.Newname)
 	case stmt.RenameType == pg.ObjectType_OBJECT_COLUMN && stmt.RelationType == pg.ObjectType_OBJECT_TABLE:
-		return "alter table " + exists + p.rangeVar(stmt.Relation) + " rename column " + ident(stmt.Subname) + " to " + ident(stmt.Newname)
+		return "alter table " + exists + p.rangeVar(stmt.Relation) + " rename column " + p.ident(stmt.Subname) + " to " + p.ident(stmt.Newname)
 	case stmt.RenameType == pg.ObjectType_OBJECT_TABCONSTRAINT:
-		return "alter table " + exists + p.rangeVar(stmt.Relation) + " rename constraint " + ident(stmt.Subname) + " to " + ident(stmt.Newname)
+		return "alter table " + exists + p.rangeVar(stmt.Relation) + " rename constraint " + p.ident(stmt.Subname) + " to " + p.ident(stmt.Newname)
 	case stmt.RenameType == pg.ObjectType_OBJECT_INDEX:
-		return "alter index " + exists + p.rangeVar(stmt.Relation) + " rename to " + ident(stmt.Newname)
+		return "alter index " + exists + p.rangeVar(stmt.Relation) + " rename to " + p.ident(stmt.Newname)
 	}
 	fail("rename %s", stmt.RenameType)
 	return ""
@@ -571,12 +571,12 @@ func (p *printer) createExtensionStmt(stmt *pg.CreateExtensionStmt) string {
 	if stmt.IfNotExists {
 		text += "if not exists "
 	}
-	text += ident(stmt.Extname)
+	text += p.ident(stmt.Extname)
 	for _, node := range stmt.Options {
 		opt := node.GetDefElem()
 		switch {
 		case opt.Defname == "schema" && opt.Arg.GetString_() != nil:
-			text += " schema " + ident(opt.Arg.GetString_().Sval)
+			text += " schema " + p.ident(opt.Arg.GetString_().Sval)
 		case opt.Defname == "cascade":
 			text += " cascade"
 		default:

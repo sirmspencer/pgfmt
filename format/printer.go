@@ -24,6 +24,8 @@ type printer struct {
 	src    *source
 	params *placeholders
 	opts   Options
+	// quoted holds the names the author quoted in the statement being printed
+	quoted map[string]bool
 }
 
 // mark tags the start of a printed item with its source offset so
@@ -433,7 +435,10 @@ func (p *printer) targetCells(nodes []*pg.Node) [][]string {
 		}
 		alias := ""
 		if target.Name != "" {
-			alias = "as " + labelIdent(target.Name)
+			alias = "as " + p.labelIdent(target.Name)
+			if as, ok := p.src.writtenAs(target.Location, target.Name, false); ok && !as && p.opts.off("aliases") {
+				alias = p.labelIdent(target.Name)
+			}
 		}
 		rows[index] = []string{markNode(node) + p.expr(target.Val), alias}
 	}
@@ -467,7 +472,7 @@ func (p *printer) with(with *pg.WithClause) string {
 		if cte.SearchClause != nil || cte.CycleClause != nil {
 			fail("cte search or cycle")
 		}
-		text := mark(cte.Location) + ident(cte.Ctename)
+		text := mark(cte.Location) + p.ident(cte.Ctename)
 		if len(cte.Aliascolnames) > 0 {
 			text += " " + p.nameList(cte.Aliascolnames)
 		}
@@ -530,7 +535,7 @@ func (p *printer) fromItem(node *pg.Node) string {
 		if sub.Lateral {
 			text += "lateral "
 		}
-		return text + p.subquery(sub.Subquery) + p.alias(sub.Alias)
+		return text + p.subquery(sub.Subquery) + p.alias(sub.Alias, p.src.openParen(minLocation(sub.Subquery)))
 	case node.GetRangeFunction() != nil:
 		fn := node.GetRangeFunction()
 		if fn.IsRowsfrom || len(fn.Coldeflist) > 0 || len(fn.Functions) != 1 {
@@ -548,7 +553,7 @@ func (p *printer) fromItem(node *pg.Node) string {
 		if fn.Ordinality {
 			text += " with ordinality"
 		}
-		return text + p.alias(fn.Alias)
+		return text + p.alias(fn.Alias, minLocation(node))
 	}
 	fail("from item %T", node.Node)
 	return ""
@@ -575,6 +580,9 @@ func (p *printer) join(join *pg.JoinExpr) string {
 		word = "natural " + word
 	case join.Jointype == pg.JoinType_JOIN_INNER && join.Quals == nil && len(join.UsingClause) == 0:
 		word = "cross join"
+	}
+	if written := p.src.joinWords(minLocation(join.Rarg)); written != "" && p.opts.off("join-keywords") {
+		word = written
 	}
 	text := p.fromItem(join.Larg) + "\n" + markNode(join.Rarg) + word + " " + p.fromItem(join.Rarg)
 	if len(join.UsingClause) > 0 {
@@ -632,19 +640,23 @@ func (p *printer) rangeVar(rel *pg.RangeVar) string {
 		text = "only "
 	}
 	if rel.Catalogname != "" {
-		text += ident(rel.Catalogname) + "."
+		text += p.ident(rel.Catalogname) + "."
 	}
 	if rel.Schemaname != "" {
-		text += ident(rel.Schemaname) + "."
+		text += p.ident(rel.Schemaname) + "."
 	}
-	return text + ident(rel.Relname) + p.alias(rel.Alias)
+	return text + p.ident(rel.Relname) + p.alias(rel.Alias, rel.Location)
 }
 
-func (p *printer) alias(alias *pg.Alias) string {
+// alias prints the alias of the from item starting at loc
+func (p *printer) alias(alias *pg.Alias, loc int32) string {
 	if alias == nil {
 		return ""
 	}
-	text := " as " + ident(alias.Aliasname)
+	text := " as " + p.ident(alias.Aliasname)
+	if as, ok := p.src.writtenAs(loc, alias.Aliasname, len(alias.Colnames) > 0); ok && !as && p.opts.off("aliases") {
+		text = " " + p.ident(alias.Aliasname)
+	}
 	if len(alias.Colnames) > 0 {
 		text += " " + p.nameList(alias.Colnames)
 	}
@@ -682,7 +694,7 @@ func (p *printer) setItems(nodes []*pg.Node) []string {
 			items[index] = markNode(node) + ":" + name
 			continue
 		}
-		items[index] = markNode(node) + ident(target.Name) + " = " + p.expr(target.Val)
+		items[index] = markNode(node) + p.ident(target.Name) + " = " + p.expr(target.Val)
 	}
 	return items
 }
@@ -705,7 +717,7 @@ func (p *printer) insertStmt(stmt *pg.InsertStmt) string {
 			if len(target.Indirection) > 0 {
 				fail("insert column indirection")
 			}
-			cols[index] = ident(target.Name)
+			cols[index] = p.ident(target.Name)
 		}
 		head += " " + p.list("(", cols, ")")
 	}
@@ -719,7 +731,7 @@ func (p *printer) insertStmt(stmt *pg.InsertStmt) string {
 		text := "on conflict"
 		if infer := conflict.Infer; infer != nil {
 			if infer.Conname != "" {
-				text += " on constraint " + ident(infer.Conname)
+				text += " on constraint " + p.ident(infer.Conname)
 			} else {
 				text += " " + p.list("(", p.indexElems(infer.IndexElems), ")")
 				if infer.WhereClause != nil {

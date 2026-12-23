@@ -26,6 +26,19 @@ func ident(name string) string {
 	return quoteIdent(name)
 }
 
+// the printer's versions put back the quotes the author wrote when quoting
+// is off. a quoted lowercase name means the same as the bare name.
+func (p *printer) ident(name string) string      { return p.asQuoted(name, ident(name)) }
+func (p *printer) funcIdent(name string) string  { return p.asQuoted(name, funcIdent(name)) }
+func (p *printer) labelIdent(name string) string { return p.asQuoted(name, labelIdent(name)) }
+
+func (p *printer) asQuoted(name, printed string) string {
+	if p.quoted[name] && !strings.HasPrefix(printed, `"`) && p.opts.off("quoting") {
+		return quoteIdent(name)
+	}
+	return printed
+}
+
 // funcIdent prints a function or type name, which may be a type/function keyword
 func funcIdent(name string) string {
 	if simpleIdent.MatchString(name) && !reservedKeywords[name] && !colNameKeywords[name] {
@@ -55,20 +68,20 @@ func qualifiedName(nodes []*pg.Node, quote func(string) string) string {
 	return strings.Join(parts, ".")
 }
 
-func nameItems(nodes []*pg.Node) []string {
+func (p *printer) nameItems(nodes []*pg.Node) []string {
 	parts := make([]string, len(nodes))
 	for index, node := range nodes {
 		if node.GetString_() == nil {
 			fail("name %T", node.Node)
 		}
-		parts[index] = ident(node.GetString_().Sval)
+		parts[index] = p.ident(node.GetString_().Sval)
 	}
 	return parts
 }
 
 // nameList prints names as a parenthesized list that follows the lists rule
 func (p *printer) nameList(nodes []*pg.Node) string {
-	return p.list("(", nameItems(nodes), ")")
+	return p.list("(", p.nameItems(nodes), ")")
 }
 
 // canonicalTypes maps internal type names to the spelling we print
@@ -112,8 +125,13 @@ func (p *printer) typeName(typ *pg.TypeName) string {
 	for index, node := range typ.Names {
 		names[index] = node.GetString_().Sval
 	}
-	text := ""
+	text, zone := "", ""
+	builtIn := len(names) == 2 && names[0] == "pg_catalog" || len(names) == 1 && canonicalTypes[names[0]] != ""
+	written, writtenZone, ok := p.src.typeSpelling(typ.Location)
 	switch {
+	case builtIn && ok && p.opts.off("type-names"):
+		// the author's spelling, as in int4 or timestamp(3) with time zone
+		text, zone = written, writtenZone
 	case len(names) == 2 && names[0] == "pg_catalog" && canonicalTypes[names[1]] != "":
 		text = canonicalTypes[names[1]]
 	case len(names) == 2 && names[0] == "pg_catalog" && catalogTypes[names[1]] != "":
@@ -124,10 +142,13 @@ func (p *printer) typeName(typ *pg.TypeName) string {
 	case len(names) == 1 && canonicalTypes[names[0]] != "":
 		text = canonicalTypes[names[0]]
 	default:
-		text = qualifiedName(typ.Names, funcIdent)
+		text = qualifiedName(typ.Names, p.funcIdent)
 	}
 	if len(typ.Typmods) > 0 {
 		text += "(" + p.exprList(typ.Typmods) + ")"
+	}
+	if zone != "" {
+		text += " " + zone
 	}
 	for _, bound := range typ.ArrayBounds {
 		size := bound.GetInteger().Ival

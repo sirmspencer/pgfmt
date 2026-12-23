@@ -12,10 +12,21 @@ import (
 // layout rules are always on, since every statement is printed from its
 // parse tree and has to be laid out somehow.
 var switchable = []string{
+	"keyword-case",
+	"identifier-case",
+	"function-and-type-case",
+	"literal-case",
+	"quoting",
 	"commas",
 	"set-operations",
 	"alignment",
 	"comments",
+	"casts",
+	"operators",
+	"join-keywords",
+	"aliases",
+	"type-names",
+	"statement-separation",
 	"stray-commas",
 	"missing-semicolons",
 }

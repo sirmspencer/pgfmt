@@ -383,6 +383,13 @@ func formatOnce(src string, params *placeholders, opts Options) (*Result, error)
 				joined.WriteString("\n")
 			case opts.migration && index < len(spans):
 				joined.WriteString("\n--;;\n")
+			case opts.off("statement-separation") && index < len(spans):
+				// the blank lines the author left, though a statement that shared a line still starts a new one
+				previous, next := spans[index-1].finish, spans[index].start
+				if len(spans[index].leading) > 0 {
+					next = spans[index].leading[0].Start
+				}
+				joined.WriteString("\n" + strings.Repeat("\n", max(strings.Count(source.orig[previous:next], "\n")-1, 0)))
 			default:
 				joined.WriteString("\n\n")
 			}
@@ -564,10 +571,12 @@ func (p *printer) tryStatement(span *statementSpan) (body string, reason string)
 	}()
 	// placeholders read as names were printed as their stand-ins, and lists
 	// and assignments as :name inside the rest of their stand-in
+	_, p.quoted, _ = p.src.spellings(span.start, span.withFragments())
 	printed := p.params.unwrap(p.params.restore(p.statement(span.raw.Stmt)))
 	if p.params.leaked(printed) {
 		return "", "a placeholder could not be restored"
 	}
+	printed = p.restoreSpelling(printed, span)
 	if !p.sameTree(span.raw.Stmt, printed) {
 		return "", "formatting would change the statement"
 	}
